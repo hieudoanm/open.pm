@@ -33,6 +33,7 @@ pnpm test
 pnpm build
 make assets
 make verify
+make coverage
 ```
 
 The API runs on `:8080`; the development UI runs on `:3100` and the
@@ -69,4 +70,5 @@ same-origin in production; override it with `NEXT_PUBLIC_PM_API_URL`.
 
 `make verify` is the full local gate. At minimum after backend changes run
 `cargo fmt`, clippy and `cargo test --workspace`; after frontend changes run
-`pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build`.
+`pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build`. `make coverage`
+enforces the 80% coverage floor (requires `cargo-llvm-cov` for Rust crates).

@@ -18,3 +18,6 @@ pm-server = { path = "../pm-server" }
 tokio.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true
+
+[dev-dependencies]
+tempfile = "=3.27.0"

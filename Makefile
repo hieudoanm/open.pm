@@ -1,4 +1,4 @@
-.PHONY: install dev-api dev-ui dev verify fmt test build clean export assets
+.PHONY: install dev-api dev-ui dev verify fmt test coverage build clean export assets
 
 install:
 	pnpm install
@@ -19,6 +19,14 @@ fmt:
 test:
 	cargo test --workspace
 	pnpm test
+
+coverage:
+	cargo llvm-cov -p pm-core --all-targets --summary-only --fail-under-lines 80
+	cargo llvm-cov -p pm-store --all-targets --summary-only --fail-under-lines 80
+	cargo llvm-cov -p pm-server --all-targets --summary-only --fail-under-lines 80
+	cargo llvm-cov -p pm --all-targets --summary-only --fail-under-lines 80
+	pnpm --filter @open-pm/app test:coverage
+	pnpm --filter @open-pm/landing test:coverage
 
 build:
 	cargo build --workspace

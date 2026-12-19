@@ -525,6 +525,7 @@ dependencies = [
  "pm-store",
  "rusqlite",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 

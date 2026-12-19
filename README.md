@@ -148,6 +148,13 @@ pnpm test
 pnpm build
 ```
 
+Coverage gates (80% line coverage per Rust crate; 80% statement, branch,
+function and line coverage in each Next.js package):
+
+```bash
+make coverage
+```
+
 ## Branding assets
 
 Canonical SVG masters live in `assets/branding/svg/`; generated PNGs live in

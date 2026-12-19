@@ -13,6 +13,7 @@ It is designed as a small durable system rather than a large SaaS imitation:
 - **Typed domain model** — shared wire types in `crates/pm-core`
 - **Single CLI** — `pm` binary for serving, migrating, seeding and exporting
 - **Next.js UI** — React, Tailwind CSS and DaisyUI in `packages/app`
+- **Landing/docs site** — static Next.js site in `packages/landing`
 - **Self-host first** — one Rust process can serve the API and static UI; no
   external service, queue, cache or database server is required
 
@@ -68,9 +69,13 @@ cargo run -p pm -- serve
 
 # terminal 2: UI on http://localhost:3100
 pnpm --filter @open-pm/app dev
+
+# optional terminal 3: landing/docs site on http://localhost:3200
+pnpm --filter @open-pm/landing dev
 ```
 
-Open <http://localhost:3100> during development.
+Open <http://localhost:3100> for the application or <http://localhost:3200> for
+the landing/documentation site during development.
 
 ### Integrated production-style run
 
@@ -153,6 +158,7 @@ crates/
   pm/           thin pm executable
 packages/
   app/          Next.js, Tailwind CSS and DaisyUI workspace UI
+  landing/      static marketing and documentation site
 docs/           architecture, API and deployment documentation
 ```
 

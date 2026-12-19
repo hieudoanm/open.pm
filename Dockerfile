@@ -13,6 +13,7 @@ RUN corepack enable
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY packages/app/package.json packages/app/package.json
+COPY packages/landing/package.json packages/landing/package.json
 RUN pnpm install --frozen-lockfile --filter @open-pm/app...
 COPY packages/app ./packages/app
 RUN pnpm --filter @open-pm/app build

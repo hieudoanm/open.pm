@@ -12,6 +12,7 @@ The backend is Rust + axum + SQLite; the UI is Next.js + Tailwind CSS + DaisyUI.
 | `crates/pm-server` | axum router, handlers, CORS and server bootstrap                         |
 | `crates/pm`        | Thin `pm` executable; argument parsing and delegation only               |
 | `packages/app`     | Next.js workspace UI                                                     |
+| `packages/landing` | Static marketing and documentation site                                  |
 | `docs`             | Product, architecture, API and deployment documentation                  |
 
 ## Commands
@@ -24,6 +25,7 @@ cargo run -p pm -- serve
 
 pnpm install
 pnpm --filter @open-pm/app dev
+pnpm --filter @open-pm/landing dev
 pnpm lint
 pnpm typecheck
 pnpm test
@@ -31,12 +33,12 @@ pnpm build
 make verify
 ```
 
-The API runs on `:8080`; the development UI runs on `:3100` to avoid collisions
-with other local Next.js applications. `packages/app` is a static export in
-production and `pm-server` serves it from `packages/app/out` (or `PM_WEB_DIST`)
-alongside the API on `:8080`. Browser API access defaults to localhost in
-development and same-origin in production; override it with
-`NEXT_PUBLIC_PM_API_URL`.
+The API runs on `:8080`; the development UI runs on `:3100` and the
+landing/documentation site runs on `:3200` to avoid collisions with other local
+Next.js applications. `packages/app` is a static export in production and
+`pm-server` serves it from `packages/app/out` (or `PM_WEB_DIST`) alongside the
+API on `:8080`. Browser API access defaults to localhost in development and
+same-origin in production; override it with `NEXT_PUBLIC_PM_API_URL`.
 
 ## Conventions
 

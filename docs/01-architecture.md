@@ -104,7 +104,8 @@ Important properties:
 ## Frontend architecture
 
 `packages/app` is a client-heavy Next.js application because project management
-is inherently interactive.
+is inherently interactive. `packages/landing` is a separate static marketing and
+documentation export; it is not required by the self-hosted runtime.
 
 - `src/lib/types.ts` mirrors the API contract
 - `src/lib/api.ts` is the only fetch wrapper

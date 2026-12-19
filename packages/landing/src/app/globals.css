@@ -1,0 +1,153 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+
+@plugin 'daisyui' {
+  themes:
+    openpm-light --default,
+    openpm-dark;
+}
+
+@plugin 'daisyui/theme' {
+  name: 'openpm-light';
+  default: true;
+  prefersdark: false;
+  color-scheme: 'light';
+  --color-base-100: oklch(0.985 0 0);
+  --color-base-200: oklch(0.955 0 0);
+  --color-base-300: oklch(0.895 0 0);
+  --color-base-content: oklch(0.16 0 0);
+  --color-primary: oklch(0.2 0 0);
+  --color-primary-content: oklch(0.98 0 0);
+  --color-secondary: oklch(0.5 0 0);
+  --color-secondary-content: oklch(0.98 0 0);
+  --color-accent: oklch(0.46 0.16 255);
+  --color-accent-content: oklch(0.98 0 0);
+  --color-neutral: oklch(0.34 0 0);
+  --color-neutral-content: oklch(0.98 0 0);
+  --color-info: oklch(0.48 0.14 240);
+  --color-info-content: oklch(0.98 0 0);
+  --color-success: oklch(0.5 0.13 150);
+  --color-success-content: oklch(0.98 0 0);
+  --color-warning: oklch(0.64 0.14 75);
+  --color-warning-content: oklch(0.16 0 0);
+  --color-error: oklch(0.52 0.18 25);
+  --color-error-content: oklch(0.98 0 0);
+  --radius-selector: 9999px;
+  --radius-field: 0.45rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin 'daisyui/theme' {
+  name: 'openpm-dark';
+  default: false;
+  prefersdark: true;
+  color-scheme: 'dark';
+  --color-base-100: oklch(0.13 0 0);
+  --color-base-200: oklch(0.17 0 0);
+  --color-base-300: oklch(0.24 0 0);
+  --color-base-content: oklch(0.94 0 0);
+  --color-primary: oklch(0.94 0 0);
+  --color-primary-content: oklch(0.12 0 0);
+  --color-secondary: oklch(0.72 0 0);
+  --color-secondary-content: oklch(0.12 0 0);
+  --color-accent: oklch(0.68 0.15 255);
+  --color-accent-content: oklch(0.12 0 0);
+  --color-neutral: oklch(0.7 0 0);
+  --color-neutral-content: oklch(0.12 0 0);
+  --color-info: oklch(0.68 0.12 240);
+  --color-info-content: oklch(0.12 0 0);
+  --color-success: oklch(0.68 0.12 150);
+  --color-success-content: oklch(0.12 0 0);
+  --color-warning: oklch(0.74 0.13 75);
+  --color-warning-content: oklch(0.12 0 0);
+  --color-error: oklch(0.68 0.16 25);
+  --color-error-content: oklch(0.12 0 0);
+  --radius-selector: 9999px;
+  --radius-field: 0.45rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+:root {
+  color-scheme: light;
+}
+
+[data-theme='openpm-dark'] {
+  color-scheme: dark;
+}
+
+body {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+  font-feature-settings:
+    'tnum' 1,
+    'cv03' 1;
+}
+
+main {
+  flex: 1;
+}
+
+.btn {
+  border-radius: 9999px;
+  box-shadow: none;
+}
+
+.card {
+  box-shadow: none;
+}
+
+[data-theme='openpm-dark'] .theme-icon-moon,
+[data-theme='openpm-light'] .theme-icon-sun {
+  display: none;
+}
+
+.prose {
+  --tw-prose-body: var(--color-base-content);
+  --tw-prose-headings: var(--color-base-content);
+  --tw-prose-lead: color-mix(
+    in oklab,
+    var(--color-base-content) 65%,
+    transparent
+  );
+  --tw-prose-links: var(--color-accent);
+  --tw-prose-bold: var(--color-base-content);
+  --tw-prose-counters: color-mix(
+    in oklab,
+    var(--color-base-content) 55%,
+    transparent
+  );
+  --tw-prose-bullets: var(--color-base-300);
+  --tw-prose-hr: var(--color-base-300);
+  --tw-prose-quotes: color-mix(
+    in oklab,
+    var(--color-base-content) 70%,
+    transparent
+  );
+  --tw-prose-quote-borders: var(--color-accent);
+  --tw-prose-captions: color-mix(
+    in oklab,
+    var(--color-base-content) 55%,
+    transparent
+  );
+  --tw-prose-code: var(--color-base-content);
+  --tw-prose-pre-code: #e5e7eb;
+  --tw-prose-pre-bg: #111827;
+  --tw-prose-th-borders: var(--color-base-300);
+  --tw-prose-td-borders: var(--color-base-300);
+}
+
+.mockup-code {
+  --color-neutral: oklch(0.15 0 0);
+  --color-neutral-content: oklch(0.95 0 0);
+}

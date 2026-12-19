@@ -1,0 +1,26 @@
+[package]
+name = "pm-server"
+description = "OpenPM HTTP API server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pm-core = { path = "../pm-core" }
+pm-store = { path = "../pm-store" }
+axum = { workspace = true, features = ["macros"] }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+deadpool.workspace = true
+tower-http.workspace = true
+mime_guess.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+tower = { version = "=0.5.3", features = ["util"] }

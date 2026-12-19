@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pm-core",
+    "crates/pm-store",
+    "crates/pm-server",
+    "crates/pm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89.0"
+license = "MIT"
+repository = "https://github.com/hieudoanm/open.pm"
+
+[workspace.dependencies]
+axum = "=0.8.9"
+tokio = { version = "=1.54.2", features = ["full"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+rusqlite = { version = "=0.44.0", features = ["bundled"] }
+deadpool = { version = "=0.13.1", features = ["rt_tokio_1"] }
+uuid = { version = "=1.29.3", features = ["v4"] }
+chrono = { version = "=0.4.46", features = ["serde"] }
+tower-http = { version = "=0.7.1", features = ["cors", "limit"] }
+mime_guess = "=2.0.5"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,20 @@
+[package]
+name = "pm"
+description = "OpenPM self-hosted project and product management server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "pm"
+path = "src/main.rs"
+
+[dependencies]
+pm-core = { path = "../pm-core" }
+pm-store = { path = "../pm-store" }
+pm-server = { path = "../pm-server" }
+tokio.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true

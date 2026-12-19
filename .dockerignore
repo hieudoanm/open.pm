@@ -1,0 +1,16 @@
+.git
+.github
+target
+**/node_modules
+**/.next
+**/out
+**/.turbo
+coverage
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+Dockerfile
+docker-compose.yml

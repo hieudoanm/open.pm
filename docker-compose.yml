@@ -1,0 +1,14 @@
+services:
+  openpm:
+    build: .
+    image: openpm:local
+    ports:
+      - '8080:8080'
+    volumes:
+      - openpm-data:/data
+    environment:
+      PM_SEED_DEMO: 'true'
+    restart: unless-stopped
+
+volumes:
+  openpm-data:

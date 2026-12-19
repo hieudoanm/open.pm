@@ -1,0 +1,278 @@
+import type { ReactNode } from 'react';
+import {
+  PiArrowRight,
+  PiCheckCircle,
+  PiClock,
+  PiFolderOpen,
+  PiPlus,
+  PiWarning,
+} from 'react-icons/pi';
+
+import type { Activity, Dashboard, Member, Project, Task } from '@/lib/types';
+import {
+  formatDate,
+  formatDateTime,
+  isOverdue,
+  memberById,
+  priorityRank,
+  progress,
+} from '@/lib/workflow';
+
+import {
+  Avatar,
+  EmptyState,
+  PageHeader,
+  PriorityBadge,
+  StatusBadge,
+} from './ui';
+
+function Metric({
+  label,
+  value,
+  detail,
+  icon,
+}: {
+  label: string;
+  value: string | number;
+  detail: string;
+  icon: ReactNode;
+}) {
+  return (
+    <div className="card bg-base-100">
+      <div className="card-body p-5">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-base-content/50 text-xs font-medium tracking-wide uppercase">
+              {label}
+            </p>
+            <p className="mt-2 text-3xl font-semibold tabular-nums">{value}</p>
+            <p className="text-base-content/55 mt-1 text-xs">{detail}</p>
+          </div>
+          <div className="bg-base-200 text-base-content/60 rounded-full p-2">
+            {icon}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function DashboardView({
+  dashboard,
+  projects,
+  tasks,
+  members,
+  activity,
+  onOpenTask,
+  onNewTask,
+  onNewProject,
+}: {
+  dashboard: Dashboard | null;
+  projects: Project[];
+  tasks: Task[];
+  members: Member[];
+  activity: Activity[];
+  onOpenTask: (task: Task) => void;
+  onNewTask: () => void;
+  onNewProject: () => void;
+}) {
+  if (!dashboard) {
+    return (
+      <EmptyState
+        title="Dashboard unavailable"
+        body="The API did not return workspace metrics yet."
+      />
+    );
+  }
+  const attention = tasks
+    .filter((task) => task.status !== 'done' && task.status !== 'cancelled')
+    .sort(
+      (a, b) =>
+        Number(isOverdue(b)) - Number(isOverdue(a)) ||
+        priorityRank(b.priority) - priorityRank(a.priority)
+    )
+    .slice(0, 7);
+
+  return (
+    <div>
+      <PageHeader
+        eyebrow="Portfolio"
+        title="Delivery command center"
+        description="A concise operational view of projects, open work, capacity and recent decisions."
+        actions={
+          <>
+            <button className="btn btn-outline" onClick={onNewProject}>
+              <PiFolderOpen /> New project
+            </button>
+            <button className="btn btn-primary" onClick={onNewTask}>
+              <PiPlus /> New work item
+            </button>
+          </>
+        }
+      />
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric
+          label="Active projects"
+          value={dashboard.active_project_count}
+          detail={`${dashboard.project_count} total projects`}
+          icon={<PiFolderOpen className="size-5" />}
+        />
+        <Metric
+          label="Open work"
+          value={dashboard.open_task_count}
+          detail={`${dashboard.done_task_count} completed`}
+          icon={<PiCheckCircle className="size-5" />}
+        />
+        <Metric
+          label="Open points"
+          value={dashboard.open_points}
+          detail={`${dashboard.total_points} total estimated`}
+          icon={<PiClock className="size-5" />}
+        />
+        <Metric
+          label="Overdue"
+          value={dashboard.overdue_task_count}
+          detail="items need attention"
+          icon={<PiWarning className="size-5" />}
+        />
+      </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-[1.5fr_1fr]">
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold">Project health</h2>
+            <span className="text-base-content/50 text-xs">
+              {projects.length} projects
+            </span>
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {dashboard.projects.map((summary) => {
+              const percent = progress(summary);
+              const lead = memberById(members, summary.project.lead_id);
+              return (
+                <article key={summary.project.id} className="card bg-base-100">
+                  <div className="card-body p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="size-2.5 rounded-full"
+                            style={{ backgroundColor: summary.project.color }}
+                          />
+                          <span className="text-base-content/50 text-xs font-semibold">
+                            {summary.project.key}
+                          </span>
+                        </div>
+                        <h3 className="mt-1 font-semibold">
+                          {summary.project.name}
+                        </h3>
+                      </div>
+                      <Avatar member={lead} />
+                    </div>
+                    <div className="text-base-content/55 mt-4 flex items-center justify-between text-xs">
+                      <span>
+                        {summary.done_count}/{summary.task_count} done
+                      </span>
+                      <span>{summary.open_points} open pts</span>
+                      <span
+                        className={
+                          summary.overdue_count ? 'text-error font-medium' : ''
+                        }>
+                        {summary.overdue_count} overdue
+                      </span>
+                    </div>
+                    <progress
+                      className="progress progress-primary mt-2 w-full"
+                      value={percent}
+                      max="100"
+                    />
+                    <div className="text-base-content/50 mt-3 flex items-center justify-between text-xs">
+                      <span>{percent}% complete</span>
+                      <span>Due {formatDate(summary.project.due_date)}</span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="space-y-4">
+          <h2 className="text-lg font-semibold">Needs attention</h2>
+          <div className="card bg-base-100">
+            <div className="card-body p-3">
+              {attention.length ? (
+                attention.map((task) => {
+                  const project = projects.find(
+                    (item) => item.id === task.project_id
+                  );
+                  return (
+                    <button
+                      key={task.id}
+                      className="group rounded-box hover:bg-base-200 flex items-center gap-3 p-3 text-left transition"
+                      onClick={() => onOpenTask(task)}>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-base-content/45 text-[11px] font-semibold">
+                            {project?.key}
+                          </span>
+                          {isOverdue(task) ? (
+                            <span className="badge badge-error badge-xs">
+                              overdue
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="truncate text-sm font-medium">
+                          {task.title}
+                        </p>
+                        <p className="text-base-content/50 mt-0.5 text-xs">
+                          Due {formatDate(task.due_date)} · {task.estimate} pts
+                        </p>
+                      </div>
+                      <div className="hidden flex-col items-end gap-1 sm:flex">
+                        <PriorityBadge priority={task.priority} />
+                        <StatusBadge status={task.status} />
+                      </div>
+                      <PiArrowRight className="text-base-content/30 group-hover:text-base-content size-4 transition group-hover:translate-x-0.5" />
+                    </button>
+                  );
+                })
+              ) : (
+                <p className="text-base-content/55 p-5 text-sm">
+                  No open work requires attention.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <h2 className="pt-2 text-lg font-semibold">Recent activity</h2>
+          <div className="card bg-base-100">
+            <div className="card-body p-4">
+              <div className="space-y-3">
+                {(dashboard.recent_activity.length
+                  ? dashboard.recent_activity
+                  : activity
+                )
+                  .slice(0, 7)
+                  .map((item) => {
+                    const actor = memberById(members, item.actor_id);
+                    return (
+                      <div key={item.id} className="flex gap-3">
+                        <Avatar member={actor} size="size-6" />
+                        <div className="min-w-0">
+                          <p className="text-sm leading-5">{item.message}</p>
+                          <p className="text-base-content/45 text-xs">
+                            {formatDateTime(item.created_at)}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

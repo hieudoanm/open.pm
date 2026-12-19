@@ -1,0 +1,53 @@
+use pm_core::{ActivityQuery, Comment, Result, TaskListQuery, WorkspaceExport};
+use rusqlite::Connection;
+
+use crate::{activity, internal, members, projects, tasks, taxonomy};
+
+pub fn export_workspace(conn: &Connection) -> Result<WorkspaceExport> {
+    let mut statement = conn
+        .prepare(
+            "SELECT id, task_id, author_id, body, created_at FROM comments ORDER BY created_at",
+        )
+        .map_err(|error| internal("prepare export comments", error))?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok(Comment {
+                id: row.get(0)?,
+                task_id: row.get(1)?,
+                author_id: row.get(2)?,
+                body: row.get(3)?,
+                created_at: row.get(4)?,
+            })
+        })
+        .map_err(|error| internal("query export comments", error))?;
+    let mut comments = Vec::new();
+    for row in rows {
+        comments.push(row.map_err(|error| internal("read export comments", error))?);
+    }
+
+    Ok(WorkspaceExport {
+        exported_at: crate::now(),
+        members: members::list_members(conn)?,
+        projects: projects::list_projects(conn)?,
+        sprints: taxonomy::list_sprints(conn, None)?,
+        labels: taxonomy::list_labels(conn)?,
+        tasks: tasks::list_tasks(
+            conn,
+            &TaskListQuery {
+                project_id: None,
+                status: None,
+                assignee_id: None,
+                sprint_id: None,
+                search: None,
+            },
+        )?,
+        comments,
+        activity: activity::list_activity(
+            conn,
+            &ActivityQuery {
+                project_id: None,
+                limit: Some(500),
+            },
+        )?,
+    })
+}

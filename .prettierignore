@@ -1,0 +1,11 @@
+node_modules/
+pnpm-lock.yaml
+coverage/
+dist/
+build/
+.turbo/
+.next/
+out/
+target/
+next-env.d.ts
+*.tsbuildinfo

@@ -1,0 +1,20 @@
+[package]
+name = "pm-store"
+description = "OpenPM SQLite schema, migrations, repositories and seed data"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pm-core = { path = "../pm-core" }
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+deadpool.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tempfile = "=3.27.0"

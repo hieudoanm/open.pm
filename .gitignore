@@ -1,0 +1,15 @@
+.DS_Store
+node_modules/
+.turbo/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+.env*
+!.env.example
+target/
+*.db
+*.db-shm
+*.db-wal
+next-env.d.ts

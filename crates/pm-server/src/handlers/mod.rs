@@ -1,0 +1,66 @@
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::response::Json;
+use pm_core::{AppError, Health, Result};
+use pm_store::{
+    ConnectionManager, activity as activity_store, dashboard as dashboard_store, export,
+};
+
+use crate::state::AppState;
+
+pub mod activity;
+pub mod comments;
+pub mod labels;
+pub mod members;
+pub mod projects;
+pub mod sprints;
+pub mod tasks;
+
+pub(crate) type Connection = deadpool::managed::Object<ConnectionManager>;
+
+pub(crate) async fn connection(state: &Arc<AppState>) -> Result<Connection> {
+    state
+        .db
+        .get()
+        .await
+        .map_err(|error| AppError::Internal(format!("database connection: {error}")))
+}
+
+pub(crate) fn not_found(entity: &str) -> AppError {
+    AppError::NotFound(format!("{entity} not found"))
+}
+
+pub async fn health() -> Json<Health> {
+    Json(Health {
+        status: "ok".into(),
+        service: "open-pm".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+    })
+}
+
+pub async fn dashboard(State(state): State<Arc<AppState>>) -> Result<Json<pm_core::Dashboard>> {
+    let conn = connection(&state).await?;
+    Ok(Json(dashboard_store::dashboard(&conn)?))
+}
+
+pub async fn export_workspace(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<pm_core::WorkspaceExport>> {
+    let conn = connection(&state).await?;
+    Ok(Json(export::export_workspace(&conn)?))
+}
+
+pub async fn seed_workspace(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::Value>> {
+    let conn = connection(&state).await?;
+    let seeded = pm_store::seed::seed_if_empty(&conn)?;
+    Ok(Json(serde_json::json!({ "seeded": seeded })))
+}
+
+pub async fn activity(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Query(query): axum::extract::Query<pm_core::ActivityQuery>,
+) -> Result<Json<Vec<pm_core::Activity>>> {
+    let conn = connection(&state).await?;
+    Ok(Json(activity_store::list_activity(&conn, &query)?))
+}

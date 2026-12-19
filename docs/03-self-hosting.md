@@ -1,0 +1,159 @@
+# Self-hosting
+
+OpenPM is designed to run on a small VM, home server or private container host.
+The production topology can be a single Rust process serving both the JSON API
+and the exported static UI.
+
+## Build and run
+
+```bash
+pnpm install
+pnpm build
+cargo build --release -p pm
+
+PM_DATA=/var/lib/openpm \
+PM_WEB_DIST=/opt/openpm/web \
+PM_SEED_DEMO=false \
+PORT=8080 \
+./target/release/pm serve
+```
+
+Open `http://localhost:8080`. The API is available beneath the same origin at
+`/api/*`, so the production browser build does not need a separate API host. Set
+`NEXT_PUBLIC_PM_API_URL` before `pnpm build` only when intentionally hosting the
+API elsewhere.
+
+## Data and backups
+
+The only required persistent state is the SQLite data directory:
+
+```text
+$PM_DATA/open-pm.db
+$PM_DATA/open-pm.db-wal
+$PM_DATA/open-pm.db-shm
+```
+
+Default: `~/.open.pm`.
+
+A live logical export can be created without stopping the service:
+
+```bash
+PM_DATA=/var/lib/openpm pm export /backups/openpm-$(date +%F).json
+```
+
+For byte-level SQLite backups, prefer SQLite's backup semantics or copy all
+three database files while the service is stopped.
+
+Restore/import is intentionally not implemented yet; the export shape is stable
+API surface and a future `pm import` command should validate a schema version
+before writing.
+
+## Container deployment
+
+Build the all-in-one image:
+
+```bash
+docker build -t openpm .
+docker run -d --name openpm -p 8080:8080 -v openpm-data:/data openpm
+```
+
+Compose is also included:
+
+```bash
+docker compose up --build -d
+```
+
+The image contains only the release `pm` binary, exported static assets and CA
+certificates. SQLite state belongs in the `/data` volume. Set
+`PM_SEED_DEMO=false` before first boot for an empty production workspace.
+
+## systemd service
+
+```ini
+[Unit]
+Description=OpenPM
+After=network.target
+
+[Service]
+Type=simple
+User=openpm
+Group=openpm
+WorkingDirectory=/opt/openpm
+Environment=HOST=127.0.0.1
+Environment=PORT=8080
+Environment=PM_DATA=/var/lib/openpm
+Environment=PM_WEB_DIST=/opt/openpm/web
+Environment=PM_SEED_DEMO=false
+ExecStart=/usr/local/bin/pm serve
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Create the data directory with restrictive ownership:
+
+```bash
+sudo install -d -o openpm -g openpm -m 750 /var/lib/openpm
+sudo install -d -o openpm -g openpm -m 755 /opt/openpm/web
+```
+
+Copy the contents of `packages/app/out` into `/opt/openpm/web` after each UI
+build. Copy the release binary to `/usr/local/bin/pm`.
+
+## Reverse proxy example
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name pm.example.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+```
+
+Because API and UI share an origin, no separate API proxy location is required
+in the default deployment.
+
+## Security posture
+
+Current limitations are explicit:
+
+- no built-in authentication or authorization yet
+- no per-workspace tenancy yet
+- permissive CORS for development flexibility
+- comments and activity are not immutable audit storage
+
+Do not expose the unauthenticated API directly to the public internet. Put the
+service behind authentication at the reverse proxy, a VPN, mTLS or your
+organization's identity-aware access layer. Authentication and authorization are
+the natural first major product roadmap items.
+
+## Upgrades
+
+1. Export the workspace.
+2. Stop the service.
+3. Replace the `pm` binary and static web assets.
+4. Start the service; migrations run idempotently at boot.
+5. Verify `/api/health` and the dashboard.
+
+Before upgrading across several versions, test against a copy of the data
+directory.
+
+## Split deployment
+
+The default integrated deployment is simplest, but the UI is only static files.
+You can host `packages/app/out` on any static web server and rebuild it with:
+
+```bash
+NEXT_PUBLIC_PM_API_URL=https://pm-api.internal.example pnpm build
+```
+
+In that topology, expose the API separately and keep the same reverse-proxy
+access controls in place.

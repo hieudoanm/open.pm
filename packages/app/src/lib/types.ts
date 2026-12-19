@@ -1,0 +1,163 @@
+export interface Member {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  avatar_color: string;
+  weekly_capacity: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Project {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  status: string;
+  lead_id: string | null;
+  color: string;
+  start_date: string | null;
+  due_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Sprint {
+  id: string;
+  project_id: string;
+  name: string;
+  goal: string;
+  status: string;
+  start_date: string | null;
+  end_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Label {
+  id: string;
+  name: string;
+  color: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Task {
+  id: string;
+  project_id: string;
+  sprint_id: string | null;
+  parent_id: string | null;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  kind: string;
+  assignee_id: string | null;
+  reporter_id: string | null;
+  estimate: number;
+  position: number;
+  start_date: string | null;
+  due_date: string | null;
+  labels: string[];
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface Comment {
+  id: string;
+  task_id: string;
+  author_id: string | null;
+  body: string;
+  created_at: string;
+}
+
+export interface Activity {
+  id: string;
+  project_id: string | null;
+  task_id: string | null;
+  actor_id: string | null;
+  action: string;
+  message: string;
+  created_at: string;
+}
+
+export interface ProjectSummary {
+  project: Project;
+  task_count: number;
+  done_count: number;
+  open_points: number;
+  overdue_count: number;
+}
+
+export interface MemberWorkload {
+  member: Member;
+  assigned_count: number;
+  in_progress_count: number;
+  open_points: number;
+  overdue_count: number;
+}
+
+export interface Dashboard {
+  project_count: number;
+  active_project_count: number;
+  task_count: number;
+  open_task_count: number;
+  done_task_count: number;
+  overdue_task_count: number;
+  total_points: number;
+  open_points: number;
+  projects: ProjectSummary[];
+  workload: MemberWorkload[];
+  recent_activity: Activity[];
+}
+
+export interface CreateProjectInput {
+  key: string;
+  name: string;
+  description: string;
+  status: string;
+  lead_id: string | null;
+  color: string;
+  start_date: string | null;
+  due_date: string | null;
+}
+
+export type UpdateProjectInput = Partial<CreateProjectInput>;
+
+export interface CreateTaskInput {
+  project_id: string;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  kind: string;
+  sprint_id: string | null;
+  parent_id: string | null;
+  assignee_id: string | null;
+  reporter_id: string | null;
+  estimate: number;
+  start_date: string | null;
+  due_date: string | null;
+  labels: string[];
+}
+
+export type UpdateTaskInput = Partial<CreateTaskInput> & { position?: number };
+
+export interface CreateMemberInput {
+  name: string;
+  email: string;
+  role: string;
+  avatar_color: string;
+  weekly_capacity: number;
+}
+
+export interface CreateSprintInput {
+  project_id: string;
+  name: string;
+  goal: string;
+  status: string;
+  start_date: string | null;
+  end_date: string | null;
+}

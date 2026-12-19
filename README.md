@@ -148,6 +148,18 @@ pnpm test
 pnpm build
 ```
 
+## Branding assets
+
+Canonical SVG masters live in `assets/branding/svg/`; generated PNGs live in
+`assets/branding/png/`. Regenerate and sync browser icons, touch icons, logo
+files and social images into both Next.js packages with:
+
+```bash
+make assets
+```
+
+See `assets/README.md` for colors, dimensions, tooling and pipeline rules.
+
 ## Repository layout
 
 ```text
@@ -159,6 +171,7 @@ crates/
 packages/
   app/          Next.js, Tailwind CSS and DaisyUI workspace UI
   landing/      static marketing and documentation site
+assets/         branding masters, generated icons/social images and screenshots
 docs/           architecture, API and deployment documentation
 ```
 

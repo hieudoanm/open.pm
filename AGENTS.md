@@ -13,6 +13,7 @@ The backend is Rust + axum + SQLite; the UI is Next.js + Tailwind CSS + DaisyUI.
 | `crates/pm`        | Thin `pm` executable; argument parsing and delegation only               |
 | `packages/app`     | Next.js workspace UI                                                     |
 | `packages/landing` | Static marketing and documentation site                                  |
+| `assets`           | Branding masters, generated assets and product screenshots               |
 | `docs`             | Product, architecture, API and deployment documentation                  |
 
 ## Commands
@@ -30,6 +31,7 @@ pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
+make assets
 make verify
 ```
 

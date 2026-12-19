@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">
+  <defs>
+    <pattern id="square-grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M36 0H0V36" fill="none" stroke="#111827" stroke-opacity="0.05"/>
+    </pattern>
+  </defs>
+
+  <rect width="1080" height="1080" fill="#f8fafc"/>
+  <rect width="1080" height="1080" fill="url(#square-grid)"/>
+
+  <g font-family="Inter, Arial, Helvetica, sans-serif" fill="#111827">
+    <text x="72" y="76" font-size="17" font-weight="700" letter-spacing="4">OPENPM</text>
+    <text x="1008" y="76" text-anchor="end" font-size="12" letter-spacing="2" fill="#6b7280">GITHUB.COM/HIEUDOANM/OPEN.PM</text>
+  </g>
+  <path d="M72 100H1008" stroke="#111827" stroke-opacity="0.16"/>
+
+  <g transform="translate(330 190) scale(0.8203125)">
+    <rect width="512" height="512" rx="112" fill="#111827"/>
+    <rect x="128" y="136" width="112" height="112" fill="#ffffff"/>
+    <rect x="272" y="136" width="112" height="112" fill="#ffffff"/>
+    <rect x="128" y="280" width="112" height="112" fill="#ffffff"/>
+    <rect x="272" y="280" width="112" height="112" fill="#60a5fa"/>
+  </g>
+
+  <text x="540" y="770" text-anchor="middle" font-family="Inter, Arial, Helvetica, sans-serif" font-size="96" font-weight="700" letter-spacing="8" fill="#111827">OPENPM</text>
+  <text x="540" y="828" text-anchor="middle" font-family="Inter, Arial, Helvetica, sans-serif" font-size="28" fill="#4b5563">Self-hosted project management</text>
+  <rect x="480" y="858" width="120" height="8" rx="4" fill="#2563eb"/>
+
+  <path d="M72 950H1008" stroke="#111827" stroke-opacity="0.16"/>
+  <g font-family="Inter, Arial, Helvetica, sans-serif" font-size="13" fill="#6b7280" letter-spacing="1.5">
+    <text x="72" y="988">RUST · SQLITE · OPEN SOURCE · MIT</text>
+    <text x="1008" y="988" text-anchor="end">HIEUDOANM.GITHUB.IO/OPEN.PM/</text>
+  </g>
+</svg>

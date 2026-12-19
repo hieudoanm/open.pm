@@ -47,9 +47,9 @@ export const metadata: Metadata = {
     description:
       'Projects, boards, sprints, roadmaps and workload planning in one open-source, self-hosted Rust application.',
     url: SITE_URL,
-    images: [`${SITE_URL}/logo.svg`],
+    images: [`${SITE_URL}og.png`],
   },
-  twitter: { card: 'summary', images: ['/logo.svg'] },
+  twitter: { card: 'summary_large_image', images: [`${SITE_URL}og.png`] },
 };
 
 const JSON_LD = {

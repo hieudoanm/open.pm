@@ -1,4 +1,4 @@
-.PHONY: install dev-api dev-ui dev verify fmt test build clean export
+.PHONY: install dev-api dev-ui dev verify fmt test build clean export assets
 
 install:
 	pnpm install
@@ -35,6 +35,10 @@ verify:
 
 export:
 	cargo run -p pm -- export openpm-backup.json
+
+assets:
+	./assets/svg-to-png.sh
+	./assets/sync-assets.sh
 
 clean:
 	cargo clean

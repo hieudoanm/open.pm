@@ -15,6 +15,7 @@ The backend is Rust + axum + SQLite; the UI is Next.js + Tailwind CSS + DaisyUI.
 | `packages/landing` | Static marketing and documentation site                                  |
 | `assets`           | Branding masters, generated assets and product screenshots               |
 | `docs`             | Product, architecture, API and deployment documentation                  |
+| `deploy/k8s`       | Kustomize Kubernetes manifests (`kubectl apply -k deploy/k8s`)           |
 
 ## Commands
 

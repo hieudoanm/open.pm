@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openpm
+  namespace: openpm
+  labels:
+    app.kubernetes.io/name: openpm
+spec:
+  # SQLite is embedded and single-writer: never scale above one replica.
+  # Recreate (not rolling) so the old pod releases the database before the
+  # new one starts.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openpm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: openpm
+    spec:
+      securityContext:
+        fsGroup: 999
+      containers:
+        - name: openpm
+          image: ghcr.io/hieudoanm/openpm:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: HOST
+              value: "0.0.0.0"
+            - name: PORT
+              value: "8080"
+            - name: PM_DATA
+              value: /data
+            - name: PM_WEB_DIST
+              value: /opt/openpm/web
+            # Seed demo content on first boot; remove for production.
+            - name: PM_SEED_DEMO
+              valueFrom:
+                configMapKeyRef:
+                  name: openpm-config
+                  key: seed-demo
+                  optional: true
+            # OIDC single sign-on; all four issuer values come as a set.
+            - name: PM_OIDC_ISSUER
+              valueFrom:
+                secretKeyRef:
+                  name: openpm-oidc
+                  key: issuer
+                  optional: true
+            - name: PM_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: openpm-oidc
+                  key: client-id
+                  optional: true
+            - name: PM_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: openpm-oidc
+                  key: client-secret
+                  optional: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 20
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: openpm-data
+        # SQLite scratch space; the root filesystem is read-only.
+        - name: tmp
+          emptyDir: {}

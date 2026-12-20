@@ -7,7 +7,18 @@ services:
     volumes:
       - openpm-data:/data
     environment:
+      # Seed demo projects and team on first boot; set to 'false' in production.
       PM_SEED_DEMO: 'true'
+      # Optional OIDC single sign-on:
+      # PM_OIDC_ISSUER: 'https://idp.example.com'
+      # PM_OIDC_CLIENT_ID: 'openpm'
+      # PM_OIDC_CLIENT_SECRET: 'change-me'
+    healthcheck:
+      test: ['CMD', '/bin/sh', '-c', 'wget -qO- http://localhost:8080/api/health || exit 1']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
 volumes:

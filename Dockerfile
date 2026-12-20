@@ -9,7 +9,7 @@ RUN cargo build --release -p pm --locked
 
 # ---- Static Next.js export ----
 FROM node:26-bookworm-slim AS frontend
-RUN corepack enable
+RUN npm install --global pnpm@12.30.1
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY packages/app/package.json packages/app/package.json
@@ -21,10 +21,10 @@ RUN pnpm --filter @open-pm/app build
 # ---- Self-contained runtime ----
 FROM debian:bookworm-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates wget \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system openpm \
-    && useradd --system --gid openpm --home-dir /data \
+    && groupadd --system --gid 999 openpm \
+    && useradd --system --uid 999 --gid openpm --home-dir /data \
         --shell /usr/sbin/nologin openpm \
     && mkdir -p /data /opt/openpm/web \
     && chown openpm:openpm /data

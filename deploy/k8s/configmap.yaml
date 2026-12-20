@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openpm-config
+  namespace: openpm
+  labels:
+    app.kubernetes.io/name: openpm
+data:
+  # "true" seeds demo projects/team on first boot; use "false" in production.
+  seed-demo: "false"

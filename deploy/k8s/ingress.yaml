@@ -1,0 +1,27 @@
+# Example ingress — adapt host, TLS and ingress-class to your cluster.
+# Delete this file from kustomization.yaml if you expose the service another way.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: openpm
+  namespace: openpm
+  labels:
+    app.kubernetes.io/name: openpm
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 25m
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: openpm.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: openpm
+                port:
+                  name: http
+  # tls:
+  #   - hosts: [openpm.example.com]
+  #     secretName: openpm-tls

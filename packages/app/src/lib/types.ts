@@ -27,6 +27,7 @@ export interface Attachment {
   content_type: string;
   size_bytes: number;
   storage_path: string;
+  external_url: string | null;
   uploaded_by: string | null;
   created_at: string;
 }
@@ -96,9 +97,73 @@ export interface Task {
   labels: string[];
   recurrence: string;
   recurrence_of: string | null;
+  cover_color: string | null;
+  vote_count: number;
+  voter_ids: string[];
+  checklist_progress: [number, number] | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+}
+
+export interface Checklist {
+  id: string;
+  task_id: string;
+  title: string;
+  position: number;
+  items: ChecklistItem[];
+}
+
+export interface ChecklistItem {
+  id: string;
+  checklist_id: string;
+  title: string;
+  done: boolean;
+  position: number;
+}
+
+export interface AutomationRule {
+  id: string;
+  project_id: string;
+  name: string;
+  trigger_type: string;
+  trigger_config: Record<string, unknown>;
+  action_type: string;
+  action_config: Record<string, unknown>;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AutomationLogEntry {
+  id: string;
+  rule_id: string;
+  task_id: string | null;
+  fired_at: string;
+  detail: string;
+}
+
+export interface ChecklistItemUpdate {
+  title?: string;
+  done?: boolean;
+}
+
+export interface ProjectTemplate {
+  id: string;
+  name: string;
+  description: string;
+  key: string;
+  color: string;
+  labels: string[];
+  starter_tasks: string[];
+}
+
+export interface PresenceEntry {
+  user_id: string;
+  user_name: string;
+  member_id: string | null;
+  view: string;
+  seen_at: string;
 }
 
 export interface Comment {
@@ -291,7 +356,10 @@ export interface CreateTaskInput {
   recurrence: string;
 }
 
-export type UpdateTaskInput = Partial<CreateTaskInput> & { position?: number };
+export type UpdateTaskInput = Partial<CreateTaskInput> & {
+  position?: number;
+  cover_color?: string | null;
+};
 
 export interface CreateMilestoneInput {
   project_id: string;

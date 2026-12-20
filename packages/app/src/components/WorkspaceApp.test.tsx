@@ -34,6 +34,21 @@ vi.mock('@/lib/api', () => ({
   api: apiMock,
   post: postMock,
   remove: removeMock,
+  listChecklists: vi.fn().mockResolvedValue([]),
+  voteTask: vi.fn().mockResolvedValue(undefined),
+  unvoteTask: vi.fn().mockResolvedValue(undefined),
+  duplicateTask: vi.fn().mockResolvedValue({}),
+  attachLink: vi.fn().mockResolvedValue({}),
+  heartbeatPresence: vi.fn().mockResolvedValue(undefined),
+  listPresence: vi.fn().mockResolvedValue([]),
+  listTemplates: vi.fn().mockResolvedValue([]),
+  instantiateTemplate: vi.fn().mockResolvedValue({}),
+  duplicateProject: vi.fn().mockResolvedValue({}),
+  listAutomationRules: vi.fn().mockResolvedValue([]),
+  automationLog: vi.fn().mockResolvedValue([]),
+  createAutomationRule: vi.fn().mockResolvedValue({}),
+  updateAutomationRule: vi.fn().mockResolvedValue({}),
+  deleteAutomationRule: vi.fn().mockResolvedValue(undefined),
 }));
 
 function workspaceState(

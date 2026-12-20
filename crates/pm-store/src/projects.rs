@@ -180,3 +180,125 @@ pub fn delete_project(conn: &Connection, id: &str) -> Result<bool> {
         .map_err(|error| write_error("delete project", error))?;
     Ok(count > 0)
 }
+
+/// Copies a project shell: sprints, milestones and tasks (with labels and
+/// checklists via `duplicate_task`). Members and project keys stay unique —
+/// the copy gets a `-COPY` suffix key the user is expected to rename.
+pub fn duplicate_project(
+    conn: &Connection,
+    workspace_id: &str,
+    id: &str,
+) -> Result<Option<Project>> {
+    let Some(source) = get_project(conn, id)? else {
+        return Ok(None);
+    };
+    let mut copy_key = format!("{}C", source.key)
+        .chars()
+        .take(8)
+        .collect::<String>();
+    let mut suffix = 1;
+    loop {
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM projects WHERE key = ?1)",
+                rusqlite::params![copy_key],
+                |row| row.get::<_, i64>(0).map(|value| value == 1),
+            )
+            .map_err(|error| crate::internal("check project key", error))?;
+        if !exists {
+            break;
+        }
+        suffix += 1;
+        copy_key = format!(
+            "{}{}",
+            source.key.chars().take(5).collect::<String>(),
+            suffix
+        )
+        .chars()
+        .take(8)
+        .collect();
+    }
+    let project = create_project(
+        conn,
+        workspace_id,
+        &pm_core::CreateProjectRequest {
+            key: copy_key,
+            name: format!("{} (copy)", source.name),
+            description: source.description.clone(),
+            status: source.status.clone(),
+            lead_id: source.lead_id.clone(),
+            color: source.color.clone(),
+            start_date: source.start_date.clone(),
+            due_date: source.due_date.clone(),
+        },
+    )?;
+
+    // Sprints keyed by old id so tasks can be remapped.
+    let mut sprint_map = std::collections::HashMap::new();
+    for sprint in crate::taxonomy::list_sprints(conn, Some(&source.id))? {
+        let copy = crate::taxonomy::create_sprint(
+            conn,
+            &pm_core::CreateSprintRequest {
+                project_id: project.id.clone(),
+                name: sprint.name.clone(),
+                goal: sprint.goal.clone(),
+                status: sprint.status.clone(),
+                start_date: sprint.start_date.clone(),
+                end_date: sprint.end_date.clone(),
+            },
+        )?;
+        sprint_map.insert(sprint.id, copy.id);
+    }
+    for milestone in crate::milestones::list_milestones(conn, Some(&source.id))? {
+        let _ = crate::milestones::create_milestone(
+            conn,
+            &pm_core::CreateMilestoneRequest {
+                project_id: project.id.clone(),
+                name: milestone.name.clone(),
+                date: milestone.date.clone(),
+                color: milestone.color.clone(),
+            },
+        );
+    }
+    let source_tasks = crate::tasks::list_tasks(
+        conn,
+        workspace_id,
+        &pm_core::TaskListQuery {
+            project_id: Some(source.id.clone()),
+            status: None,
+            assignee_id: None,
+            sprint_id: None,
+            search: None,
+            limit: Some(500),
+            cursor: None,
+        },
+    )?;
+    for task in source_tasks {
+        let sprint_id = task
+            .sprint_id
+            .as_ref()
+            .and_then(|old| sprint_map.get(old))
+            .cloned();
+        crate::tasks::create_task(
+            conn,
+            &pm_core::CreateTaskRequest {
+                project_id: project.id.clone(),
+                title: task.title.clone(),
+                description: task.description.clone(),
+                status: task.status.clone(),
+                priority: task.priority.clone(),
+                kind: task.kind.clone(),
+                sprint_id,
+                parent_id: None,
+                assignee_id: task.assignee_id.clone(),
+                reporter_id: task.reporter_id.clone(),
+                estimate: task.estimate,
+                start_date: task.start_date.clone(),
+                due_date: task.due_date.clone(),
+                labels: task.labels.clone(),
+                recurrence: task.recurrence.clone(),
+            },
+        )?;
+    }
+    Ok(Some(project))
+}

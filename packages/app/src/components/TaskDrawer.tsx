@@ -5,19 +5,33 @@ import {
   PiArrowsDownUp,
   PiCalendarBlank,
   PiChatCircleText,
+  PiCopy,
   PiDownloadSimple,
   PiEye,
+  PiLink,
   PiPaperclip,
   PiPencilSimple,
   PiRepeat,
+  PiThumbsUp,
   PiTrash,
   PiX,
 } from 'react-icons/pi';
 
-import { API_URL, api, post, remove } from '@/lib/api';
+import {
+  API_URL,
+  api,
+  attachLink,
+  duplicateTask,
+  listChecklists,
+  post,
+  remove,
+  unvoteTask,
+  voteTask,
+} from '@/lib/api';
 import { renderMarkdown } from '@/lib/markdown';
 import type {
   Attachment,
+  Checklist,
   Comment,
   DependencyGraph,
   Label,
@@ -38,6 +52,7 @@ import {
   STATUSES,
 } from '@/lib/workflow';
 
+import ChecklistSection from './ChecklistSection';
 import { Avatar, PriorityBadge, StatusBadge } from './ui';
 
 export default function TaskDrawer({
@@ -86,6 +101,12 @@ export default function TaskDrawer({
   const [watchers, setWatchers] = useState<WatcherState | null>(null);
   const [editingComment, setEditingComment] = useState<string | null>(null);
   const [editBody, setEditBody] = useState('');
+  const [checklists, setChecklists] = useState<Checklist[]>([]);
+  const [checklistError, setChecklistError] = useState<string | null>(null);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkLabel, setLinkLabel] = useState('');
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -113,6 +134,11 @@ export default function TaskDrawer({
       api<WatcherState>(`/api/tasks/${task.id}/watchers`)
         .then((state) => {
           if (!cancelled) setWatchers(state);
+        })
+        .catch(() => undefined);
+      listChecklists(task.id)
+        .then((items) => {
+          if (!cancelled) setChecklists(items);
         })
         .catch(() => undefined);
       api<Attachment[]>(`/api/tasks/${task.id}/attachments`)
@@ -247,6 +273,69 @@ export default function TaskDrawer({
     }
   }
 
+  const memberVoted =
+    currentUser.member_id !== null &&
+    task.voter_ids.includes(currentUser.member_id);
+
+  async function toggleVote() {
+    if (!currentUser.member_id) return;
+    setActionError(null);
+    try {
+      if (memberVoted) {
+        await unvoteTask(task.id, currentUser.member_id);
+      } else {
+        await voteTask(task.id, currentUser.member_id);
+      }
+      await onChanged();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Unable to vote');
+    }
+  }
+
+  async function duplicate() {
+    setActionError(null);
+    try {
+      await duplicateTask(task.id);
+      await onChanged();
+      onClose();
+    } catch (cause) {
+      setActionError(
+        cause instanceof Error ? cause.message : 'Unable to duplicate task'
+      );
+    }
+  }
+
+  async function submitLink(event: FormEvent) {
+    event.preventDefault();
+    if (!linkUrl.trim() || !canWrite) return;
+    setLinkError(null);
+    try {
+      await attachLink(task.id, linkUrl.trim(), linkLabel.trim() || undefined);
+      setLinkUrl('');
+      setLinkLabel('');
+      const refreshed = await api<Attachment[]>(
+        `/api/tasks/${task.id}/attachments`
+      );
+      setAttachments(refreshed);
+      await onChanged();
+    } catch (cause) {
+      setLinkError(
+        cause instanceof Error ? cause.message : 'Unable to attach link'
+      );
+    }
+  }
+
+  const COVER_COLORS = [
+    { id: 'red', value: '#ef4444' },
+    { id: 'orange', value: '#f97316' },
+    { id: 'amber', value: '#f59e0b' },
+    { id: 'green', value: '#22c55e' },
+    { id: 'teal', value: '#14b8a6' },
+    { id: 'blue', value: '#3b82f6' },
+    { id: 'purple', value: '#a855f7' },
+    { id: 'pink', value: '#ec4899' },
+  ];
+
   function formatBytes(bytes: number): string {
     if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
     if (bytes >= 1024) return `${Math.ceil(bytes / 1024)} KiB`;
@@ -300,8 +389,24 @@ export default function TaskDrawer({
                   <PiEye />
                 </button>
               ) : null}
+              {currentUser.member_id ? (
+                <button
+                  className={`btn btn-sm btn-circle btn-ghost ${memberVoted ? 'text-primary' : ''}`}
+                  aria-label={memberVoted ? 'Remove vote' : 'Vote for task'}
+                  title={`${task.vote_count} vote${task.vote_count === 1 ? '' : 's'}`}
+                  onClick={() => void toggleVote()}>
+                  <PiThumbsUp />
+                </button>
+              ) : null}
               {canWrite ? (
                 <>
+                  <button
+                    className="btn btn-sm btn-circle btn-ghost"
+                    aria-label="Duplicate task"
+                    title="Duplicate task"
+                    onClick={() => void duplicate()}>
+                    <PiCopy />
+                  </button>
                   <button
                     className="btn btn-sm btn-circle btn-ghost"
                     aria-label="Edit task"
@@ -471,6 +576,19 @@ export default function TaskDrawer({
                 ) : null}
               </div>
             </section>
+            <ChecklistSection
+              taskId={task.id}
+              checklists={checklists}
+              canWrite={canWrite}
+              onChanged={async () => {
+                setChecklists(await listChecklists(task.id));
+                await onChanged();
+              }}
+              onError={setChecklistError}
+            />
+            {checklistError ? (
+              <p className="text-error text-sm">{checklistError}</p>
+            ) : null}
             <section>
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -504,6 +622,41 @@ export default function TaskDrawer({
                   <p className="text-base-content/45 text-sm">No files attached.</p>
                 ) : null}
                 {attachments.map((attachment) => {
+                  if (attachment.external_url) {
+                    const canDeleteLink =
+                      canWrite &&
+                      (currentUser.role === 'admin' ||
+                        (currentUser.member_id !== null &&
+                          attachment.uploaded_by === currentUser.member_id) ||
+                        attachment.uploaded_by === null);
+                    return (
+                      <div
+                        key={attachment.id}
+                        className="rounded-box bg-base-200/70 flex items-center justify-between gap-3 p-3">
+                        <PiLink className="text-base-content/50 size-4 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <a
+                            href={attachment.external_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="link truncate text-sm font-medium">
+                            {attachment.filename}
+                          </a>
+                          <p className="text-base-content/45 truncate text-xs">
+                            {attachment.external_url}
+                          </p>
+                        </div>
+                        {canDeleteLink ? (
+                          <button
+                            className="btn btn-sm btn-circle btn-ghost text-error"
+                            aria-label={`Delete ${attachment.filename}`}
+                            onClick={() => void deleteAttachment(attachment)}>
+                            <PiTrash />
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  }
                   const canDelete =
                     canWrite &&
                     (currentUser.role === 'admin' ||
@@ -555,6 +708,30 @@ export default function TaskDrawer({
                     </div>
                   );
                 })}
+                {canWrite ? (
+                  <form className="mt-2 flex flex-wrap gap-2" onSubmit={(event) => void submitLink(event)}>
+                    <input
+                      className="input input-xs input-bordered flex-1 min-w-40"
+                      placeholder="https://…"
+                      aria-label="Link URL"
+                      value={linkUrl}
+                      onChange={(event) => setLinkUrl(event.target.value)}
+                    />
+                    <input
+                      className="input input-xs input-bordered w-32"
+                      placeholder="Label (optional)"
+                      aria-label="Link label"
+                      value={linkLabel}
+                      onChange={(event) => setLinkLabel(event.target.value)}
+                    />
+                    <button type="submit" className="btn btn-xs btn-outline" disabled={!linkUrl.trim()}>
+                      <PiLink /> Attach link
+                    </button>
+                  </form>
+                ) : null}
+                {linkError ? (
+                  <p className="text-error text-sm">{linkError}</p>
+                ) : null}
                 {attachmentError ? (
                   <p className="text-error text-sm">{attachmentError}</p>
                 ) : null}
@@ -762,6 +939,30 @@ export default function TaskDrawer({
                   )}
                 </dd>
               </div>
+              <div>
+                <dt className="text-base-content/45 text-xs">Cover</dt>
+                <dd className="mt-2 flex flex-wrap gap-1">
+                  {COVER_COLORS.map((cover) => (
+                    <button
+                      key={cover.id}
+                      type="button"
+                      className={`size-5 rounded ${task.cover_color === cover.value ? 'ring-2 ring-offset-1 ring-base-content/60' : ''}`}
+                      style={{ backgroundColor: cover.value }}
+                      aria-label={`${cover.id} cover`}
+                      disabled={!canWrite}
+                      onClick={() =>
+                        void onUpdate(task.id, {
+                          cover_color:
+                            task.cover_color === cover.value ? null : cover.value,
+                        })
+                      }
+                    />
+                  ))}
+                </dd>
+              </div>
+              {actionError ? (
+                <p className="text-error text-xs">{actionError}</p>
+              ) : null}
             </dl>
           </aside>
         </div>

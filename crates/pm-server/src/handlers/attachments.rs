@@ -143,6 +143,7 @@ pub async fn upload(
             size_bytes: bytes.len() as i64,
             storage_path,
             uploaded_by: current.0.member_id.clone(),
+            external_url: None,
         },
     ) {
         Ok(attachment) => attachment,

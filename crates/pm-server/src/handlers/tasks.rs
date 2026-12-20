@@ -15,6 +15,17 @@ use crate::auth::CurrentUser;
 use crate::auth::CurrentWorkspace;
 use crate::state::AppState;
 
+/// Looks up the workspace a project belongs to; automation evaluation is
+/// scoped per workspace.
+fn project_workspace(conn: &rusqlite::Connection, project_id: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT workspace_id FROM projects WHERE id = ?1",
+        rusqlite::params![project_id],
+        |row| row.get::<_, String>(0),
+    )
+    .ok()
+}
+
 /// Spawns the next instance when a recurring task transitions into `done` and
 /// records the recurrence in the audit feed.
 fn spawn_recurrence_if_newly_done(
@@ -61,6 +72,7 @@ pub async fn get(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> 
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<CurrentUser>,
+    Extension(workspace): Extension<CurrentWorkspace>,
     Json(request): Json<CreateTaskRequest>,
 ) -> Result<Json<Task>> {
     let conn = connection(&state).await?;
@@ -83,6 +95,8 @@ pub async fn create(
         task.assignee_id.as_deref(),
         actor,
     )?;
+    crate::email_notifications::after_assignment(&state, &conn, &task);
+    crate::automation_hooks::after_task_created(&conn, &workspace.0, &task);
     Ok(Json(task))
 }
 
@@ -108,6 +122,16 @@ pub async fn update(
         "task.updated",
         &format!("Updated “{}”", task.title),
     )?;
+    if previous
+        .as_ref()
+        .is_some_and(|before| before.status != task.status)
+        && let Some(workspace_id) = project_workspace(&conn, &task.project_id)
+    {
+        crate::automation_hooks::after_status_change(&conn, &workspace_id, &task);
+    }
+    if reassigned {
+        crate::email_notifications::after_assignment(&state, &conn, &task);
+    }
     notify::auto_watch(&conn, &task.id, task.assignee_id.as_deref());
     let mut skip = Vec::new();
     if reassigned {

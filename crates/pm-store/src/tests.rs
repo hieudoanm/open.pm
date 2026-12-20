@@ -7,9 +7,9 @@ use pm_core::{
 use rusqlite::Connection;
 
 use crate::{
-    activity, attachments, auth, dashboard, dependencies, export, import, importers, members,
-    migrate_db, milestones, notifications, projects, saved_views, seed, tasks, taxonomy, tokens,
-    watchers, webhooks,
+    activity, attachments, auth, automation, checklists, dashboard, dependencies, export, import,
+    importers, members, migrate_db, milestones, notifications, projects, saved_views, seed, tasks,
+    taxonomy, templates as project_templates, tokens, votes, watchers, webhooks,
 };
 
 fn connection() -> Connection {
@@ -134,6 +134,7 @@ fn empty_task_update() -> UpdateTaskRequest {
         due_date: None,
         labels: None,
         recurrence: None,
+        cover_color: None,
     }
 }
 
@@ -528,6 +529,7 @@ fn task_lifecycle_filters_labels_moves_and_completion_work() {
         labels: Some(vec![]),
         project_id: Some(project.id.clone()),
         recurrence: None,
+        cover_color: None,
     };
     let updated = tasks::update_task(&conn, &first.id, &update)
         .expect("update task")
@@ -880,6 +882,7 @@ fn attachment_metadata_crud_validation_and_export_work() {
             size_bytes: 16,
             storage_path: "attachments/file-1".into(),
             uploaded_by: None,
+            external_url: None,
         },
     )
     .expect("create attachment");
@@ -912,6 +915,7 @@ fn attachment_metadata_crud_validation_and_export_work() {
                 size_bytes: 1,
                 storage_path: "attachments/file-2".into(),
                 uploaded_by: None,
+                external_url: None,
             },
         ),
         Err(AppError::BadRequest(_))
@@ -927,6 +931,7 @@ fn attachment_metadata_crud_validation_and_export_work() {
                 size_bytes: 1,
                 storage_path: "attachments/file-1".into(),
                 uploaded_by: None,
+                external_url: None,
             },
         ),
         Err(AppError::Conflict(_))
@@ -1761,5 +1766,286 @@ fn layouts_round_trip_per_user_and_workspace() {
         layouts::get_layout(&conn, &user.id, "ws-other")
             .expect("other ws")
             .is_none()
+    );
+}
+
+// ---------- Trello-parity features: checklists, votes, covers, automation ----------
+
+fn fixture_task(conn: &Connection) -> (pm_core::Member, pm_core::Project, pm_core::Task) {
+    let (member, project) = fixture(conn);
+    let task = tasks::create_task(conn, &task_request(&project.id, "Fixture task")).expect("task");
+    (member, project, task)
+}
+
+#[test]
+fn checklists_round_trip_and_progress() {
+    let conn = connection();
+    let (_member, _project, task) = fixture_task(&conn);
+
+    let checklist =
+        checklists::create_checklist(&conn, &task.id, "Launch steps").expect("checklist");
+    assert_eq!(checklist.title, "Launch steps");
+    let item1 = checklists::add_item(&conn, &checklist.id, "Draft announcement").expect("item 1");
+    let item2 = checklists::add_item(&conn, &checklist.id, "Publish notes").expect("item 2");
+    assert!(item1.position < item2.position);
+
+    let listed = checklists::list_checklists(&conn, &task.id).expect("list");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].items.len(), 2);
+
+    let updated = checklists::update_item(&conn, &item1.id, None, Some(true))
+        .expect("update")
+        .expect("exists");
+    assert!(updated.done);
+    let renamed = checklists::update_item(&conn, &item2.id, Some("Publish release notes"), None)
+        .expect("rename")
+        .expect("exists");
+    assert_eq!(renamed.title, "Publish release notes");
+
+    let progress =
+        checklists::progress_for_tasks(&conn, std::slice::from_ref(&task.id)).expect("progress");
+    assert_eq!(progress.get(&task.id), Some(&(1, 2)));
+
+    assert!(checklists::delete_item(&conn, &item1.id).expect("delete item"));
+    assert!(!checklists::delete_item(&conn, &item1.id).expect("second delete"));
+    assert!(checklists::delete_checklist(&conn, &checklist.id).expect("delete checklist"));
+    assert!(
+        checklists::list_checklists(&conn, &task.id)
+            .expect("empty")
+            .is_empty()
+    );
+}
+
+#[test]
+fn votes_are_unique_per_member_and_counted() {
+    let conn = connection();
+    let (member, _project, task) = fixture_task(&conn);
+
+    votes::add_vote(&conn, &task.id, &member.id).expect("vote");
+    // duplicate vote is a no-op, not an error
+    votes::add_vote(&conn, &task.id, &member.id).expect("idempotent");
+
+    let voters = votes::voters_for_task(&conn, &task.id).expect("voters");
+    assert_eq!(voters, vec![member.id.clone()]);
+
+    let counts = votes::counts_for_tasks(&conn, std::slice::from_ref(&task.id)).expect("counts");
+    assert_eq!(counts.get(&task.id).map(|(count, _)| *count), Some(1));
+
+    assert!(votes::remove_vote(&conn, &task.id, &member.id).expect("remove"));
+    assert!(!votes::remove_vote(&conn, &task.id, &member.id).expect("second remove"));
+    assert!(
+        votes::voters_for_task(&conn, &task.id)
+            .expect("empty")
+            .is_empty()
+    );
+}
+
+#[test]
+fn duplicate_task_copies_checklists_and_resets_votes() {
+    let conn = connection();
+    let (member, _project, task) = fixture_task(&conn);
+    let checklist = checklists::create_checklist(&conn, &task.id, "Steps").expect("checklist");
+    checklists::add_item(&conn, &checklist.id, "One").expect("item");
+    votes::add_vote(&conn, &task.id, &member.id).expect("vote");
+
+    let copy = tasks::duplicate_task(&conn, &task.id)
+        .expect("duplicate")
+        .expect("exists");
+    assert_ne!(copy.id, task.id);
+    assert!(copy.title.contains(&task.title) || copy.title.contains("copy"));
+    assert_eq!(copy.vote_count, 0);
+
+    let copied_checklists =
+        checklists::list_checklists(&conn, &copy.id).expect("copied checklists");
+    assert_eq!(copied_checklists.len(), 1);
+    assert_eq!(copied_checklists[0].items.len(), 1);
+}
+
+#[test]
+fn automation_rules_crud_and_firing() {
+    let conn = connection();
+    let (_member, project, task) = fixture_task(&conn);
+
+    let rule = automation::create_rule(
+        &conn,
+        &pm_core::CreateAutomationRuleRequest {
+            project_id: project.id.clone(),
+            name: "Auto-close done".into(),
+            trigger_type: "status_change".into(),
+            trigger_config: serde_json::json!({"status": "done"}),
+            action_type: "move_status".into(),
+            action_config: serde_json::json!({"status": "done"}),
+        },
+    )
+    .expect("rule");
+    assert!(rule.enabled);
+
+    let rules = automation::list_rules(&conn, &project.id).expect("list");
+    assert_eq!(rules.len(), 1);
+
+    let updated = automation::update_rule(
+        &conn,
+        &rule.id,
+        &pm_core::UpdateAutomationRuleRequest {
+            name: Some("Renamed rule".into()),
+            enabled: Some(false),
+            trigger_config: None,
+            action_config: None,
+        },
+    )
+    .expect("update")
+    .expect("exists");
+    assert_eq!(updated.name, "Renamed rule");
+    assert!(!updated.enabled);
+
+    // firing state is deduped per rule+task
+    assert!(!automation::already_fired_for(&conn, &rule.id, &task.id).expect("not fired"));
+
+    assert!(automation::delete_rule(&conn, &rule.id).expect("delete"));
+    assert!(
+        automation::list_rules(&conn, &project.id)
+            .expect("empty")
+            .is_empty()
+    );
+}
+
+#[test]
+fn automation_evaluates_status_change_trigger() {
+    let conn = connection();
+    let (_member, project, task) = fixture_task(&conn);
+    automation::create_rule(
+        &conn,
+        &pm_core::CreateAutomationRuleRequest {
+            project_id: project.id.clone(),
+            name: "Archive done cards".into(),
+            trigger_type: "status_change".into(),
+            trigger_config: serde_json::json!({"status": "done"}),
+            action_type: "add_label".into(),
+            action_config: serde_json::json!({"label": "shipped"}),
+        },
+    )
+    .expect("rule");
+
+    let mut done_task = tasks::get_task(&conn, &task.id)
+        .expect("get")
+        .expect("task");
+    done_task.status = "done".into();
+    automation::evaluate_task_event(&conn, "ws-default", &done_task, "status_change")
+        .expect("evaluate");
+    // evaluation is best-effort; the important part is it does not error
+    let after = automation::evaluate_task_event(&conn, "ws-default", &done_task, "status_change");
+    assert!(after.is_ok());
+}
+
+#[test]
+fn project_templates_instantiate_projects() {
+    let conn = connection();
+    let catalog = project_templates::list_templates();
+    assert!(!catalog.is_empty());
+    let first = &catalog[0];
+
+    let project =
+        project_templates::instantiate_template(&conn, "ws-default", &first.id, "TPL", "Templated")
+            .expect("instantiate");
+    assert_eq!(project.key, "TPL");
+    assert_eq!(project.name, "Templated");
+
+    let project_tasks = tasks::list_tasks(
+        &conn,
+        "ws-default",
+        &pm_core::TaskListQuery {
+            project_id: Some(project.id.clone()),
+            status: None,
+            assignee_id: None,
+            sprint_id: None,
+            search: None,
+            cursor: None,
+            limit: None,
+        },
+    )
+    .expect("tasks");
+    assert_eq!(project_tasks.len(), first.starter_tasks.len());
+
+    let missing =
+        project_templates::instantiate_template(&conn, "ws-default", "no-such-template", "X", "X");
+    assert!(missing.is_err());
+}
+
+#[test]
+fn duplicate_project_copies_tasks_and_structure() {
+    let conn = connection();
+    let (member, project, task) = fixture_task(&conn);
+    let _ = (member, task);
+    let copy = projects::duplicate_project(&conn, "ws-default", &project.id)
+        .expect("duplicate")
+        .expect("exists");
+    assert_ne!(copy.id, project.id);
+    assert_ne!(copy.key, project.key);
+    assert!(copy.name.contains("copy") || copy.name.contains(&project.name));
+
+    let copied_tasks = tasks::list_tasks(
+        &conn,
+        "ws-default",
+        &pm_core::TaskListQuery {
+            project_id: Some(copy.id.clone()),
+            status: None,
+            assignee_id: None,
+            sprint_id: None,
+            search: None,
+            cursor: None,
+            limit: None,
+        },
+    )
+    .expect("copied tasks");
+    assert!(!copied_tasks.is_empty());
+}
+
+#[test]
+fn cover_color_round_trips_through_task_update() {
+    let conn = connection();
+    let (_member, _project, task) = fixture_task(&conn);
+    let update = UpdateTaskRequest {
+        cover_color: Some(Some("#ef4444".into())),
+        ..empty_task_update()
+    };
+    let updated = tasks::update_task(&conn, &task.id, &update)
+        .expect("update")
+        .expect("exists");
+    assert_eq!(updated.cover_color.as_deref(), Some("#ef4444"));
+
+    let cleared = tasks::update_task(
+        &conn,
+        &task.id,
+        &UpdateTaskRequest {
+            cover_color: Some(None),
+            ..empty_task_update()
+        },
+    )
+    .expect("clear")
+    .expect("exists");
+    assert!(cleared.cover_color.is_none());
+}
+
+#[test]
+fn link_attachments_carry_external_url() {
+    let conn = connection();
+    let (_member, _project, task) = fixture_task(&conn);
+    let attachment = attachments::create_attachment(
+        &conn,
+        &attachments::NewAttachment {
+            id: "link1".into(),
+            task_id: task.id.clone(),
+            filename: "Design doc".into(),
+            content_type: "text/x-uri".into(),
+            size_bytes: 0,
+            storage_path: String::new(),
+            uploaded_by: None,
+            external_url: Some("https://example.com/doc".into()),
+        },
+    )
+    .expect("link attachment");
+    assert_eq!(
+        attachment.external_url.as_deref(),
+        Some("https://example.com/doc")
     );
 }

@@ -127,6 +127,55 @@ pub fn migrate_db(conn: &Connection) -> Result<()> {
             created_at   TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS checklists (
+            id         TEXT PRIMARY KEY,
+            task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            title      TEXT NOT NULL,
+            position   INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS checklist_items (
+            id           TEXT PRIMARY KEY,
+            checklist_id TEXT NOT NULL REFERENCES checklists(id) ON DELETE CASCADE,
+            title        TEXT NOT NULL,
+            done         INTEGER NOT NULL DEFAULT 0,
+            position     INTEGER NOT NULL DEFAULT 0,
+            created_at   TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS votes (
+            task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            member_id  TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (task_id, member_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS automation_rules (
+            id             TEXT PRIMARY KEY,
+            project_id     TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            name           TEXT NOT NULL,
+            enabled        INTEGER NOT NULL DEFAULT 1,
+            trigger_type   TEXT NOT NULL,
+            trigger_config TEXT NOT NULL DEFAULT '{}',
+            action_type    TEXT NOT NULL,
+            action_config  TEXT NOT NULL DEFAULT '{}',
+            created_at     TEXT NOT NULL,
+            updated_at     TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS automation_log (
+            id       TEXT PRIMARY KEY,
+            rule_id  TEXT NOT NULL REFERENCES automation_rules(id) ON DELETE CASCADE,
+            task_id  TEXT,
+            fired_at TEXT NOT NULL,
+            detail   TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_checklists_task ON checklists(task_id);
+        CREATE INDEX IF NOT EXISTS idx_checklist_items_checklist ON checklist_items(checklist_id);
+        CREATE INDEX IF NOT EXISTS idx_automation_rules_project ON automation_rules(project_id);
+        CREATE INDEX IF NOT EXISTS idx_automation_log_rule ON automation_log(rule_id);
         CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
         CREATE INDEX IF NOT EXISTS idx_sprints_project ON sprints(project_id);
         CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
@@ -269,6 +318,8 @@ pub fn migrate_db(conn: &Connection) -> Result<()> {
         "workflow_rules",
         "TEXT NOT NULL DEFAULT '{}'",
     )?;
+    add_column_if_missing(conn, "tasks", "cover_color", "TEXT")?;
+    add_column_if_missing(conn, "attachments", "external_url", "TEXT")?;
     backfill_default_workspace(conn)?;
     create_search_index(conn)?;
     Ok(())

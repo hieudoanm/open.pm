@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::{internal, now, write_error};
 
-const COLS: &str = "id, project_id, sprint_id, parent_id, title, description, status, priority, kind, assignee_id, reporter_id, estimate, position, start_date, due_date, recurrence, recurrence_of, created_at, updated_at, completed_at";
+const COLS: &str = "id, project_id, sprint_id, parent_id, title, description, status, priority, kind, assignee_id, reporter_id, estimate, position, start_date, due_date, recurrence, recurrence_of, created_at, updated_at, completed_at, cover_color";
 
 fn row_to_task(row: &rusqlite::Row) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -32,6 +32,10 @@ fn row_to_task(row: &rusqlite::Row) -> rusqlite::Result<Task> {
         created_at: row.get(17)?,
         updated_at: row.get(18)?,
         completed_at: row.get(19)?,
+        cover_color: row.get(20)?,
+        vote_count: 0,
+        voter_ids: Vec::new(),
+        checklist_progress: None,
     })
 }
 
@@ -79,8 +83,8 @@ fn replace_task_labels(conn: &Connection, task_id: &str, labels: &[String]) -> R
 fn insert_task(conn: &Connection, task: &Task) -> Result<()> {
     conn.execute(
         "INSERT INTO tasks (id, project_id, sprint_id, parent_id, title, description, status, priority, kind,
-         assignee_id, reporter_id, estimate, position, start_date, due_date, recurrence, recurrence_of, created_at, updated_at, completed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+         assignee_id, reporter_id, estimate, position, start_date, due_date, recurrence, recurrence_of, created_at, updated_at, completed_at, cover_color)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
         params![
             task.id,
             task.project_id,
@@ -101,7 +105,8 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<()> {
             task.recurrence_of,
             task.created_at,
             task.updated_at,
-            task.completed_at
+            task.completed_at,
+            task.cover_color
         ],
     )
     .map_err(|error| write_error("create task", error))?;
@@ -141,6 +146,10 @@ pub fn create_task(conn: &Connection, request: &CreateTaskRequest) -> Result<Tas
         labels: request.labels.clone(),
         recurrence: normalize_recurrence(&request.recurrence),
         recurrence_of: None,
+        cover_color: None,
+        vote_count: 0,
+        voter_ids: Vec::new(),
+        checklist_progress: None,
         created_at: timestamp.clone(),
         updated_at: timestamp,
         completed_at: None,
@@ -165,6 +174,7 @@ pub fn get_task(conn: &Connection, id: &str) -> Result<Option<Task>> {
     };
     let mut tasks = vec![task];
     attach_labels(conn, &mut tasks)?;
+    enrich_tasks(conn, &mut tasks)?;
     Ok(tasks.into_iter().next())
 }
 
@@ -210,6 +220,7 @@ pub fn list_tasks(
         tasks.push(row.map_err(|error| internal("read tasks", error))?);
     }
     attach_labels(conn, &mut tasks)?;
+    enrich_tasks(conn, &mut tasks)?;
     Ok(tasks)
 }
 
@@ -332,6 +343,9 @@ pub fn update_task(
     if let Some(value) = &request.recurrence {
         task.recurrence = normalize_recurrence(value);
     }
+    if let Some(value) = &request.cover_color {
+        task.cover_color = value.clone();
+    }
     // Validate the transition against the pre-update snapshot captured before mutation.
     enforce_workflow_rules(conn, &task, &task.status, &original_status)?;
     task.completed_at = completion_timestamp(&task.status, task.completed_at);
@@ -339,7 +353,7 @@ pub fn update_task(
     conn.execute(
         "UPDATE tasks SET project_id = ?2, sprint_id = ?3, parent_id = ?4, title = ?5, description = ?6,
          status = ?7, priority = ?8, kind = ?9, assignee_id = ?10, reporter_id = ?11, estimate = ?12,
-         position = ?13, start_date = ?14, due_date = ?15, updated_at = ?16, completed_at = ?17, recurrence = ?18 WHERE id = ?1",
+         position = ?13, start_date = ?14, due_date = ?15, updated_at = ?16, completed_at = ?17, recurrence = ?18, cover_color = ?19 WHERE id = ?1",
         params![
             task.id,
             task.project_id,
@@ -358,7 +372,8 @@ pub fn update_task(
             task.due_date,
             task.updated_at,
             task.completed_at,
-            task.recurrence
+            task.recurrence,
+            task.cover_color
         ],
     )
     .map_err(|error| write_error("update task", error))?;
@@ -564,4 +579,59 @@ pub fn spawn_recurrence(conn: &Connection, completed: &Task) -> Result<Option<Ta
     )
     .map_err(|error| write_error("link recurrence", error))?;
     Ok(Some(task))
+}
+
+/// Deep-copies a task into the same project: labels, checklists and checklist
+/// items come along; votes, watchers, comments and dependencies do not —
+/// copies start their own social life.
+pub fn duplicate_task(conn: &Connection, id: &str) -> Result<Option<Task>> {
+    let Some(source) = get_task(conn, id)? else {
+        return Ok(None);
+    };
+    let copy = create_task(
+        conn,
+        &CreateTaskRequest {
+            project_id: source.project_id.clone(),
+            title: format!("{} (copy)", source.title),
+            description: source.description.clone(),
+            status: source.status.clone(),
+            priority: source.priority.clone(),
+            kind: source.kind.clone(),
+            sprint_id: source.sprint_id.clone(),
+            parent_id: source.parent_id.clone(),
+            assignee_id: source.assignee_id.clone(),
+            reporter_id: source.reporter_id.clone(),
+            estimate: source.estimate,
+            start_date: source.start_date.clone(),
+            due_date: source.due_date.clone(),
+            labels: source.labels.clone(),
+            recurrence: source.recurrence.clone(),
+        },
+    )?;
+    for checklist in crate::checklists::list_checklists(conn, &source.id)? {
+        let new_checklist = crate::checklists::create_checklist(conn, &copy.id, &checklist.title)?;
+        for item in checklist.items {
+            let new_item = crate::checklists::add_item(conn, &new_checklist.id, &item.title)?;
+            if item.done {
+                crate::checklists::update_item(conn, &new_item.id, None, Some(true))?;
+            }
+        }
+    }
+    Ok(Some(copy))
+}
+
+/// Decorates listed tasks with vote tallies and checklist progress so board
+/// and table views render badges without per-card round trips.
+pub fn enrich_tasks(conn: &Connection, tasks: &mut [Task]) -> Result<()> {
+    let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
+    let votes = crate::votes::counts_for_tasks(conn, &ids)?;
+    let progress = crate::checklists::progress_for_tasks(conn, &ids)?;
+    for task in tasks {
+        if let Some((count, voters)) = votes.get(&task.id) {
+            task.vote_count = *count;
+            task.voter_ids = voters.clone();
+        }
+        task.checklist_progress = progress.get(&task.id).copied();
+    }
+    Ok(())
 }

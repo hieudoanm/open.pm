@@ -3,8 +3,7 @@ use rusqlite::{Connection, params};
 
 use crate::{internal, now, write_error};
 
-const COLS: &str =
-    "id, task_id, filename, content_type, size_bytes, storage_path, uploaded_by, created_at";
+const COLS: &str = "id, task_id, filename, content_type, size_bytes, storage_path, uploaded_by, created_at, external_url";
 
 fn row_to_attachment(row: &rusqlite::Row) -> rusqlite::Result<Attachment> {
     Ok(Attachment {
@@ -16,6 +15,7 @@ fn row_to_attachment(row: &rusqlite::Row) -> rusqlite::Result<Attachment> {
         storage_path: row.get(5)?,
         uploaded_by: row.get(6)?,
         created_at: row.get(7)?,
+        external_url: row.get(8)?,
     })
 }
 
@@ -28,6 +28,7 @@ pub struct NewAttachment {
     pub size_bytes: i64,
     pub storage_path: String,
     pub uploaded_by: Option<String>,
+    pub external_url: Option<String>,
 }
 
 pub fn create_attachment(conn: &Connection, new: &NewAttachment) -> Result<Attachment> {
@@ -40,10 +41,11 @@ pub fn create_attachment(conn: &Connection, new: &NewAttachment) -> Result<Attac
         storage_path: new.storage_path.clone(),
         uploaded_by: new.uploaded_by.clone(),
         created_at: now(),
+        external_url: new.external_url.clone(),
     };
     conn.execute(
-        "INSERT INTO attachments (id, task_id, filename, content_type, size_bytes, storage_path, uploaded_by, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO attachments (id, task_id, filename, content_type, size_bytes, storage_path, uploaded_by, created_at, external_url)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             attachment.id,
             attachment.task_id,
@@ -52,7 +54,8 @@ pub fn create_attachment(conn: &Connection, new: &NewAttachment) -> Result<Attac
             attachment.size_bytes,
             attachment.storage_path,
             attachment.uploaded_by,
-            attachment.created_at
+            attachment.created_at,
+            attachment.external_url
         ],
     )
     .map_err(|error| write_error("create attachment", error))?;

@@ -9,6 +9,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub events: broadcast::Sender<String>,
     pub oidc: crate::oidc::OidcState,
+    pub presence: tokio::sync::RwLock<std::collections::HashMap<String, pm_core::PresenceEntry>>,
+    pub mailer: Option<crate::email::Mailer>,
 }
 
 fn event_matches(patterns: &str, event: &str) -> bool {
@@ -23,12 +25,14 @@ fn event_matches(patterns: &str, event: &str) -> bool {
 
 /// Signs the payload with the webhook secret using HMAC-SHA256, hex encoded.
 fn signature(secret: &str, body: &str) -> String {
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
     type HmacSha256 = Hmac<sha2::Sha256>;
-    let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
+    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(secret.as_bytes())
         .unwrap_or_else(|_| unreachable!("hmac accepts any key length"));
     mac.update(body.as_bytes());
-    format!("sha256={:x}", mac.finalize().into_bytes())
+    let bytes = mac.finalize().into_bytes();
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!("sha256={hex}")
 }
 
 async fn deliver_webhooks(
@@ -84,6 +88,8 @@ impl AppState {
             data_dir,
             events,
             oidc: crate::oidc::OidcState::new(),
+            presence: tokio::sync::RwLock::new(std::collections::HashMap::new()),
+            mailer: crate::email::mailer_from_env(),
         }
     }
 

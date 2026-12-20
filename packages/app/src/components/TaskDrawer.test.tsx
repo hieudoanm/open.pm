@@ -17,10 +17,24 @@ import {
 
 import TaskDrawer from './TaskDrawer';
 
-const { apiMock, postMock, removeMock } = vi.hoisted(() => ({
+const {
+  apiMock,
+  postMock,
+  removeMock,
+  listChecklistsMock,
+  voteTaskMock,
+  unvoteTaskMock,
+  duplicateTaskMock,
+  attachLinkMock,
+} = vi.hoisted(() => ({
   apiMock: vi.fn(),
   postMock: vi.fn(),
   removeMock: vi.fn(),
+  listChecklistsMock: vi.fn(),
+  voteTaskMock: vi.fn(),
+  unvoteTaskMock: vi.fn(),
+  duplicateTaskMock: vi.fn(),
+  attachLinkMock: vi.fn(),
 }));
 
 vi.mock('@/lib/api', () => ({
@@ -28,6 +42,11 @@ vi.mock('@/lib/api', () => ({
   api: apiMock,
   post: postMock,
   remove: removeMock,
+  listChecklists: listChecklistsMock,
+  voteTask: voteTaskMock,
+  unvoteTask: unvoteTaskMock,
+  duplicateTask: duplicateTaskMock,
+  attachLink: attachLinkMock,
 }));
 
 const comment: Comment = {
@@ -67,6 +86,11 @@ describe('TaskDrawer', () => {
     apiMock.mockReset();
     postMock.mockReset();
     removeMock.mockReset();
+    listChecklistsMock.mockReset().mockResolvedValue([]);
+    voteTaskMock.mockReset().mockResolvedValue(undefined);
+    unvoteTaskMock.mockReset().mockResolvedValue(undefined);
+    duplicateTaskMock.mockReset().mockResolvedValue(task);
+    attachLinkMock.mockReset().mockResolvedValue({});
     apiMock.mockImplementation((path: string, init?: { method?: string }) => {
       if (init?.method === 'POST')
         return Promise.resolve({

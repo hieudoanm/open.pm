@@ -18,7 +18,7 @@ pm-server = { path = "../pm-server" }
 tokio.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true
-reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "=0.13.5", default-features = false, features = ["json", "form", "rustls"] }
 
 [dev-dependencies]
 tempfile = "=3.27.0"

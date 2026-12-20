@@ -24,7 +24,7 @@ pub fn hash_token(secret: &str) -> String {
     use sha2::Digest;
     let mut hasher = sha2::Sha256::new();
     hasher.update(secret.as_bytes());
-    format!("{:x}", hasher.finalize())
+    crate::hex_encode(&hasher.finalize())
 }
 
 pub fn create_token(conn: &Connection, user_id: &str, name: &str) -> Result<CreatedApiToken> {

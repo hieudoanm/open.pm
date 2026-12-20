@@ -1,17 +1,22 @@
 import { useState } from 'react';
 import {
   PiArchive,
+  PiCopy,
   PiDotsThreeVertical,
   PiHeartbeat,
+  PiLightning,
   PiPencilSimple,
   PiPlus,
   PiTrash,
 } from 'react-icons/pi';
 
+import { duplicateProject } from '@/lib/api';
 import type { Dashboard, Member, Project } from '@/lib/types';
 import { formatDate, memberById, progress } from '@/lib/workflow';
 
+import AutomationPanel from './AutomationPanel';
 import HealthModal from './HealthModal';
+import TemplatePicker from './TemplatePicker';
 import { Avatar, EmptyState, PageHeader } from './ui';
 
 export default function ProjectsView({
@@ -22,6 +27,7 @@ export default function ProjectsView({
   onEditProject,
   onArchiveProject,
   onDeleteProject,
+  onChanged,
   canAdmin = true,
 }: {
   projects: Project[];
@@ -31,9 +37,25 @@ export default function ProjectsView({
   onEditProject: (project: Project) => void;
   onArchiveProject: (project: Project) => Promise<void>;
   onDeleteProject: (project: Project) => Promise<void>;
+  onChanged?: () => Promise<void>;
   canAdmin?: boolean;
 }) {
   const [healthProject, setHealthProject] = useState<Project | null>(null);
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [automationProject, setAutomationProject] = useState<Project | null>(null);
+  const [duplicateError, setDuplicateError] = useState<string | null>(null);
+
+  async function duplicate(project: Project) {
+    setDuplicateError(null);
+    try {
+      await duplicateProject(project.id);
+      await onChanged?.();
+    } catch (cause) {
+      setDuplicateError(
+        cause instanceof Error ? cause.message : 'Unable to duplicate project'
+      );
+    }
+  }
   return (
     <div>
       <PageHeader
@@ -42,12 +64,18 @@ export default function ProjectsView({
         description="Create durable spaces for product lines, teams, initiatives and operational programs."
         actions={
           canAdmin ? (
-            <button className="btn btn-primary" onClick={onNewProject}>
-              <PiPlus /> New project
-            </button>
+            <div className="flex gap-2">
+              <button className="btn btn-outline" onClick={() => setShowTemplates(true)}>
+                From template
+              </button>
+              <button className="btn btn-primary" onClick={onNewProject}>
+                <PiPlus /> New project
+              </button>
+            </div>
           ) : null
         }
       />
+      {duplicateError ? <p className="text-error mb-3 text-sm">{duplicateError}</p> : null}
       {projects.length === 0 ? (
         <EmptyState
           title="No projects yet"
@@ -103,6 +131,16 @@ export default function ProjectsView({
                         <li>
                           <button onClick={() => setHealthProject(project)}>
                             <PiHeartbeat /> Health report
+                          </button>
+                        </li>
+                        <li>
+                          <button onClick={() => setAutomationProject(project)}>
+                            <PiLightning /> Automation
+                          </button>
+                        </li>
+                        <li>
+                          <button onClick={() => void duplicate(project)}>
+                            <PiCopy /> Duplicate
                           </button>
                         </li>
                         <li>
@@ -173,6 +211,29 @@ export default function ProjectsView({
           project={healthProject}
           onClose={() => setHealthProject(null)}
         />
+      ) : null}
+      {showTemplates ? (
+        <TemplatePicker
+          onClose={() => setShowTemplates(false)}
+          onCreated={async () => {
+            await onChanged?.();
+          }}
+        />
+      ) : null}
+      {automationProject ? (
+        <div className="fixed inset-0 z-40 bg-black/35 backdrop-blur-sm" role="dialog" aria-modal="true">
+          <button
+            className="absolute inset-0 cursor-default"
+            aria-label="Close automation"
+            onClick={() => setAutomationProject(null)}
+          />
+          <div className="bg-base-100 rounded-box absolute top-1/2 left-1/2 max-h-[85vh] w-full max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto p-5 shadow-2xl">
+            <h2 className="mb-3 text-lg font-semibold">
+              {automationProject.name} — automation
+            </h2>
+            <AutomationPanel projectId={automationProject.id} canWrite={canAdmin} />
+          </div>
+        </div>
       ) : null}
     </div>
   );

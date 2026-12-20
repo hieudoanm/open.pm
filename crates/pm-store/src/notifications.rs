@@ -104,3 +104,40 @@ pub fn mark_all_read(conn: &Connection, member_id: &str) -> Result<i64> {
         .map_err(|error| write_error("mark notifications read", error))?;
     Ok(count as i64)
 }
+
+/// Notifies a task's assignee plus every watcher, deduplicated. Shared by the
+/// automation engine and the due-date escalation pass.
+pub fn notify_task_participants(
+    conn: &Connection,
+    task_id: &str,
+    kind: &str,
+    message: &str,
+) -> Result<()> {
+    let mut recipients: Vec<String> = Vec::new();
+    let assignee: Option<String> = conn
+        .query_row(
+            "SELECT assignee_id FROM tasks WHERE id = ?1",
+            params![task_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(None);
+    if let Some(assignee) = assignee {
+        recipients.push(assignee);
+    }
+    let mut statement = conn
+        .prepare("SELECT member_id FROM task_watchers WHERE task_id = ?1")
+        .map_err(|error| internal("prepare watchers", error))?;
+    let rows = statement
+        .query_map(params![task_id], |row| row.get::<_, String>(0))
+        .map_err(|error| internal("query watchers", error))?;
+    for row in rows {
+        let member = row.map_err(|error| internal("read watchers", error))?;
+        if !recipients.contains(&member) {
+            recipients.push(member);
+        }
+    }
+    for member in recipients {
+        create_notification(conn, &member, Some(task_id), kind, message)?;
+    }
+    Ok(())
+}

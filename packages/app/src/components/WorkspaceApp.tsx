@@ -39,6 +39,7 @@ import {
   TaskFormModal,
 } from './forms';
 import NotificationsMenu from './NotificationsMenu';
+import PresenceAvatars from './PresenceAvatars';
 import SettingsView from './SettingsView';
 import ProjectsView from './ProjectsView';
 import RoadmapView from './RoadmapView';
@@ -225,6 +226,7 @@ export default function WorkspaceApp({
               })
             }
             onDeleteProject={deleteProject}
+            onChanged={workspace.refresh}
             canAdmin={canAdmin}
           />
         );
@@ -474,6 +476,9 @@ export default function WorkspaceApp({
       </aside>
 
       <main className="min-w-0 flex-1 p-4 sm:p-6 lg:h-screen lg:overflow-y-auto xl:p-8">
+        <div className="mb-2 flex justify-end">
+          <PresenceAvatars view={view} currentUserId={user.id} />
+        </div>
         {workspace.error ? (
           <div className="alert alert-error mb-5">
             <div>

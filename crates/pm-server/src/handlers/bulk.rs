@@ -43,6 +43,7 @@ pub async fn bulk_update(
             due_date: None,
             labels: None,
             recurrence: None,
+            cover_color: None,
         };
         match tasks::update_task(&conn, id, &partial)? {
             Some(_) => updated += 1,

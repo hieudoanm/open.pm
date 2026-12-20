@@ -80,6 +80,14 @@ pub struct Task {
     pub recurrence: String,
     #[serde(default)]
     pub recurrence_of: Option<String>,
+    #[serde(default)]
+    pub cover_color: Option<String>,
+    #[serde(default)]
+    pub vote_count: i64,
+    #[serde(default)]
+    pub voter_ids: Vec<String>,
+    #[serde(default)]
+    pub checklist_progress: Option<(i64, i64)>,
     pub created_at: String,
     pub updated_at: String,
     pub completed_at: Option<String>,
@@ -156,6 +164,8 @@ pub struct Attachment {
     pub content_type: String,
     pub size_bytes: i64,
     pub storage_path: String,
+    #[serde(default)]
+    pub external_url: Option<String>,
     pub uploaded_by: Option<String>,
     pub created_at: String,
 }
@@ -380,6 +390,70 @@ pub struct DashboardLayout {
     pub workspace_id: String,
     pub layout: serde_json::Value,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Checklist {
+    pub id: String,
+    pub task_id: String,
+    pub title: String,
+    pub position: i64,
+    pub created_at: String,
+    #[serde(default)]
+    pub items: Vec<ChecklistItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChecklistItem {
+    pub id: String,
+    pub checklist_id: String,
+    pub title: String,
+    pub done: bool,
+    pub position: i64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutomationRule {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub trigger_type: String,
+    pub trigger_config: serde_json::Value,
+    pub action_type: String,
+    pub action_config: serde_json::Value,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutomationLogEntry {
+    pub id: String,
+    pub rule_id: String,
+    pub task_id: Option<String>,
+    pub fired_at: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PresenceEntry {
+    pub user_id: String,
+    pub user_name: String,
+    pub member_id: Option<String>,
+    pub view: String,
+    pub seen_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectTemplate {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub key: String,
+    pub color: String,
+    pub labels: Vec<String>,
+    pub starter_tasks: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

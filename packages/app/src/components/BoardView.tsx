@@ -40,7 +40,15 @@ function TaskCard({
         event.dataTransfer.setData('text/openpm-task', task.id);
         event.dataTransfer.effectAllowed = 'move';
       }}
-      className="group rounded-box border-base-300 bg-base-100 hover:border-base-content/25 cursor-grab border p-3 shadow-none transition active:cursor-grabbing">
+      className="group rounded-box border-base-300 bg-base-100 hover:border-base-content/25 cursor-grab overflow-hidden border shadow-none transition active:cursor-grabbing">
+      {task.cover_color ? (
+        <div
+          className="h-2 w-full"
+          style={{ backgroundColor: task.cover_color }}
+          data-testid="card-cover"
+        />
+      ) : null}
+      <div className="p-3">
       <button className="block w-full text-left" onClick={() => onOpen(task)}>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -84,6 +92,20 @@ function TaskCard({
             className={`text-xs ${isOverdue(task) ? 'text-error font-medium' : 'text-base-content/50'}`}>
             {formatDate(task.due_date)}
           </span>
+          {task.vote_count > 0 ? (
+            <span
+              className="badge badge-outline badge-xs"
+              title={`${task.vote_count} vote${task.vote_count === 1 ? '' : 's'}`}>
+              ▲ {task.vote_count}
+            </span>
+          ) : null}
+          {task.checklist_progress && task.checklist_progress[1] > 0 ? (
+            <span
+              className={`badge badge-xs ${task.checklist_progress[0] === task.checklist_progress[1] ? 'badge-success' : 'badge-outline'}`}
+              title="Checklist progress">
+              ☑ {task.checklist_progress[0]}/{task.checklist_progress[1]}
+            </span>
+          ) : null}
         </div>
         {canWrite ? (
           <div className="flex opacity-0 transition group-hover:opacity-100">
@@ -107,6 +129,7 @@ function TaskCard({
             </button>
           </div>
         ) : null}
+      </div>
       </div>
     </article>
   );

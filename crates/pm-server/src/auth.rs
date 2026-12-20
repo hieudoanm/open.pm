@@ -46,6 +46,7 @@ fn is_public_api(method: &axum::http::Method, path: &str) -> bool {
         || path == "/api/openapi.json"
         || path == "/api/auth/status"
         || path.starts_with("/api/auth/oidc/")
+        || path == "/api/inbound-email"
         || (method == axum::http::Method::POST
             && (path == "/api/auth/setup"
                 || path == "/api/auth/login"
@@ -86,6 +87,8 @@ fn can_access(user: &User, method: &axum::http::Method, path: &str) -> bool {
                 || path.starts_with("/api/comments/")
                 || path == "/api/attachments"
                 || path.starts_with("/api/attachments/")
+                || path.starts_with("/api/checklists")
+                || path.starts_with("/api/checklist-items")
         }
         _ => false,
     }

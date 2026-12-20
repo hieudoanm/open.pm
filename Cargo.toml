@@ -20,6 +20,8 @@ tokio = { version = "=1.54.2", features = ["full"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 rusqlite = { version = "=0.44.0", features = ["bundled"] }
+url = "=2.5.8"
+lettre = { version = "=0.11.26", default-features = false, features = ["smtp-transport", "rustls-tls", "builder"] }
 deadpool = { version = "=0.13.1", features = ["rt_tokio_1"] }
 uuid = { version = "=1.29.3", features = ["v4"] }
 chrono = { version = "=0.4.46", features = ["serde"] }

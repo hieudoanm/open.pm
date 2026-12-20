@@ -675,3 +675,35 @@ message.
 incremental syncing of large workspaces. Pages are ordered by task id; pass
 the id of the last task in a page as the `cursor` of the next request until a
 page returns fewer than `limit` items.
+
+## Collaboration endpoints (Trello parity)
+
+| Endpoint | Description |
+| --- | --- |
+| `GET/POST /api/tasks/{id}/checklists` | List or create checklists on a task |
+| `DELETE /api/checklists/{id}` | Delete a checklist |
+| `POST /api/checklists/{id}/items` | Add a checklist item |
+| `PATCH/DELETE /api/checklist-items/{id}` | Toggle/rename or delete an item |
+| `POST /api/tasks/{id}/vote` | Vote for a task (`{"member_id": "…"}`) |
+| `DELETE /api/tasks/{task_id}/vote/{member_id}` | Remove a vote |
+| `POST /api/tasks/{id}/duplicate` | Duplicate a task including checklists (votes reset) |
+| `POST /api/projects/{id}/duplicate` | Duplicate a project with its tasks, labels and structure |
+| `POST /api/tasks/{id}/link-attachment` | Attach an external URL (`http(s)` only) |
+| `GET/POST /api/projects/{id}/automation` | List automation rules / activity log at `…/automation/log` |
+| `POST /api/automation` | Create a rule — triggers: `status_change`, `task_created`, `due_approaching`, `schedule`; actions: `move_status`, `set_assignee`, `add_label`, `notify`, `create_task` |
+| `PATCH/DELETE /api/automation/{id}` | Update or delete a rule |
+| `GET /api/templates` | Built-in project template catalog |
+| `POST /api/templates/instantiate` | Create a project from a template (`{"template_id", "key", "name"}`) |
+| `GET/POST /api/presence` | List presence for a view / heartbeat (`{"view": "board"}`); entries expire after 45 s without a heartbeat |
+| `POST /api/inbound-email` | **Public.** File an email as a task. Body: `{"secret", "project_key", "title", "body", "from"}`; the secret must match `PM_INBOUND_EMAIL_TOKEN` |
+
+Tasks carry `cover_color` (hex or null), `vote_count`, `voter_ids` and
+`checklist_progress: [done, total] | null` so boards can render badges without
+extra requests. `PATCH /api/tasks/{id}` accepts `cover_color`.
+
+## Email notifications
+
+Set `PM_SMTP_URL` (`smtps://user:pass@host:465` or `smtp://host:587`) and
+optionally `PM_SMTP_FROM` to email assignees on (re)assignment. Members need an
+email address; email is best-effort and never blocks writes.
+

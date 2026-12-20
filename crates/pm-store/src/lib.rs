@@ -7,6 +7,8 @@
 pub mod activity;
 pub mod attachments;
 pub mod auth;
+pub mod automation;
+pub mod checklists;
 pub mod connection;
 pub mod dashboard;
 pub mod dependencies;
@@ -25,7 +27,9 @@ pub mod search;
 pub mod seed;
 pub mod tasks;
 pub mod taxonomy;
+pub mod templates;
 pub mod tokens;
+pub mod votes;
 pub mod watchers;
 pub mod webhooks;
 pub mod workspaces;
@@ -54,3 +58,9 @@ pub(crate) fn write_error(context: &str, error: rusqlite::Error) -> pm_core::App
 
 #[cfg(test)]
 mod tests;
+
+/// Lowercases bytes as hex; digest 0.11 output arrays no longer implement
+/// `LowerHex` directly.
+pub(crate) fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}

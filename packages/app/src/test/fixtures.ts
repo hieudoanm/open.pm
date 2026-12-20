@@ -69,6 +69,7 @@ export const attachment: Attachment = {
   content_type: 'application/pdf',
   size_bytes: 2048,
   storage_path: 'attachments/file1',
+  external_url: null,
   uploaded_by: member.id,
   created_at: '2026-01-01T12:00:00Z',
 };
@@ -147,6 +148,10 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     completed_at: null,
+    cover_color: null,
+    vote_count: 0,
+    voter_ids: [],
+    checklist_progress: null,
     ...overrides,
   };
 }

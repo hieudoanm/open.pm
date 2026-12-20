@@ -153,6 +153,7 @@ pub struct UpdateTaskRequest {
     pub due_date: Option<Option<String>>,
     pub labels: Option<Vec<String>>,
     pub recurrence: Option<String>,
+    pub cover_color: Option<Option<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -346,4 +347,79 @@ pub struct BulkTaskUpdateRequest {
 pub struct PageQuery {
     pub cursor: Option<String>,
     pub limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateChecklistRequest {
+    pub title: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateChecklistItemRequest {
+    pub title: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateChecklistItemRequest {
+    pub title: Option<String>,
+    pub done: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateAutomationRuleRequest {
+    pub project_id: String,
+    pub name: String,
+    pub trigger_type: String,
+    #[serde(default)]
+    pub trigger_config: serde_json::Value,
+    pub action_type: String,
+    #[serde(default)]
+    pub action_config: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateAutomationRuleRequest {
+    pub name: Option<String>,
+    pub enabled: Option<bool>,
+    pub trigger_config: Option<serde_json::Value>,
+    pub action_config: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PresenceHeartbeatRequest {
+    pub view: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LinkAttachmentRequest {
+    pub url: String,
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateFromTemplateRequest {
+    pub template_id: String,
+    pub key: String,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DuplicateTaskRequest {
+    pub include_checklists: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InboundEmailRequest {
+    pub secret: String,
+    pub project_key: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub from: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct VoteRequest {
+    pub member_id: String,
 }

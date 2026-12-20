@@ -204,6 +204,68 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route("/api/tasks/bulk", post(handlers::bulk::bulk_update))
         .route("/api/gallery", get(handlers::attachments::gallery))
         .route("/api/openapi.json", get(openapi_spec))
+        .route(
+            "/api/inbound-email",
+            post(handlers::templates::inbound_email),
+        )
+        .route(
+            "/api/tasks/{id}/checklists",
+            get(handlers::collaboration::list_checklists)
+                .post(handlers::collaboration::create_checklist),
+        )
+        .route(
+            "/api/checklists/{id}",
+            axum::routing::delete(handlers::collaboration::delete_checklist),
+        )
+        .route(
+            "/api/checklists/{id}/items",
+            post(handlers::collaboration::add_checklist_item),
+        )
+        .route(
+            "/api/checklist-items/{id}",
+            axum::routing::patch(handlers::collaboration::update_checklist_item)
+                .delete(handlers::collaboration::delete_checklist_item),
+        )
+        .route("/api/tasks/{id}/vote", post(handlers::collaboration::vote))
+        .route(
+            "/api/tasks/{task_id}/vote/{member_id}",
+            axum::routing::delete(handlers::collaboration::unvote),
+        )
+        .route(
+            "/api/tasks/{id}/duplicate",
+            post(handlers::collaboration::duplicate_task),
+        )
+        .route(
+            "/api/tasks/{id}/link-attachment",
+            post(handlers::collaboration::attach_link),
+        )
+        .route(
+            "/api/projects/{id}/duplicate",
+            post(handlers::collaboration::duplicate_project),
+        )
+        .route(
+            "/api/projects/{id}/automation",
+            get(handlers::automation::list_rules),
+        )
+        .route(
+            "/api/projects/{id}/automation/log",
+            get(handlers::automation::rule_log),
+        )
+        .route("/api/automation", post(handlers::automation::create_rule))
+        .route(
+            "/api/automation/{id}",
+            axum::routing::patch(handlers::automation::update_rule)
+                .delete(handlers::automation::delete_rule),
+        )
+        .route("/api/templates", get(handlers::templates::list_templates))
+        .route(
+            "/api/templates/instantiate",
+            post(handlers::templates::instantiate),
+        )
+        .route(
+            "/api/presence",
+            get(handlers::presence::list).post(handlers::presence::heartbeat),
+        )
         .layer(RequestBodyLimitLayer::new(25 * 1024 * 1024))
         .layer(axum::extract::DefaultBodyLimit::max(25 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(
@@ -353,6 +415,14 @@ pub async fn serve_http() {
         .await
         .expect("bind HTTP listener");
     crate::escalation::spawn_escalation_loop(pool.clone());
+    let automation_pool = pool.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
+        loop {
+            interval.tick().await;
+            crate::automation_hooks::automation_pass(&automation_pool).await;
+        }
+    });
     let state = Arc::new(AppState::new(pool, data_dir.clone()));
 
     println!();

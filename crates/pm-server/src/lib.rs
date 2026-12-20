@@ -5,6 +5,9 @@
 
 pub mod app;
 pub mod auth;
+pub mod automation_hooks;
+pub mod email;
+pub mod email_notifications;
 pub mod escalation;
 pub mod handlers;
 pub mod oidc;

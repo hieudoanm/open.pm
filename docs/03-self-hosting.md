@@ -250,3 +250,9 @@ NEXT_PUBLIC_PM_API_URL=https://pm-api.internal.example pnpm build
 
 In that topology, expose the API separately and keep the same reverse-proxy
 access controls in place.
+
+## Email integration (optional)
+
+- `PM_SMTP_URL` — `smtps://user:pass@smtp.example.com:465` or `smtp://host:587`; enables assignment notification emails
+- `PM_SMTP_FROM` — sender identity, defaults to `OpenPM <openpm@localhost>`
+- `PM_INBOUND_EMAIL_TOKEN` — shared secret enabling `POST /api/inbound-email`, so a mail provider webhook (Mailgun, Postal, a forwarding lambda) can file emails as tasks in a project

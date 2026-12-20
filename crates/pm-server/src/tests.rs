@@ -2797,3 +2797,374 @@ async fn workspaces_search_health_layouts_bulk_and_gallery_endpoints() {
         .expect("response");
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn checklists_votes_duplicates_and_link_attachments_flow() {
+    let (_dir, state) = state().await;
+
+    // create a project + task to attach everything to
+    let (status, project) = json_request(
+        &state,
+        "POST",
+        "/api/projects",
+        Some(serde_json::json!({
+            "key": "CLP", "name": "Collab Project", "description": "",
+            "status": "active", "color": "#123456"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{project}");
+    let project_id = project["id"].as_str().expect("project id");
+
+    let (status, task) = json_request(
+        &state,
+        "POST",
+        "/api/tasks",
+        Some(serde_json::json!({
+            "project_id": project_id, "title": "Collab task", "description": ""
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+    let task_id = task["id"].as_str().expect("task id");
+
+    // checklist lifecycle
+    let (status, checklist) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{task_id}/checklists"),
+        Some(serde_json::json!({ "title": "Release steps" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{checklist}");
+    let checklist_id = checklist["id"].as_str().expect("checklist id");
+
+    let (status, item) = json_request(
+        &state,
+        "POST",
+        &format!("/api/checklists/{checklist_id}/items"),
+        Some(serde_json::json!({ "title": "Write changelog" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{item}");
+    let item_id = item["id"].as_str().expect("item id");
+
+    let (status, updated_item) = json_request(
+        &state,
+        "PATCH",
+        &format!("/api/checklist-items/{item_id}"),
+        Some(serde_json::json!({ "done": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated_item}");
+    assert_eq!(updated_item["done"], true);
+
+    let (status, checklists) = json_request(
+        &state,
+        "GET",
+        &format!("/api/tasks/{task_id}/checklists"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(checklists.as_array().expect("array").len(), 1);
+
+    let (status, _) = json_request(
+        &state,
+        "DELETE",
+        &format!("/api/checklist-items/{item_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = json_request(
+        &state,
+        "DELETE",
+        &format!("/api/checklists/{checklist_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = json_request(
+        &state,
+        "DELETE",
+        &format!("/api/checklists/{checklist_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // votes — need a member; use the seed-free create flow
+    let (status, member) = json_request(
+        &state,
+        "POST",
+        "/api/members",
+        Some(serde_json::json!({
+            "name": "Voter", "email": "voter@example.com",
+            "role": "Engineer", "avatar_color": "#111111", "weekly_capacity": 32.0
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{member}");
+    let member_id = member["id"].as_str().expect("member id").to_string();
+
+    let (status, _) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{task_id}/vote"),
+        Some(serde_json::json!({ "member_id": member_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, enriched) =
+        json_request(&state, "GET", &format!("/api/tasks/{task_id}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(enriched["vote_count"], 1);
+
+    let (status, _) = json_request(
+        &state,
+        "DELETE",
+        &format!("/api/tasks/{task_id}/vote/{member_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // duplication copies the task
+    let (status, copy) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{task_id}/duplicate"),
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{copy}");
+    assert_ne!(copy["id"].as_str(), Some(task_id));
+
+    // link attachments validate scheme
+    let (status, link) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{task_id}/link-attachment"),
+        Some(serde_json::json!({ "url": "https://example.com/spec", "label": "Spec" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{link}");
+    assert_eq!(link["external_url"], "https://example.com/spec");
+
+    let (status, bad) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{task_id}/link-attachment"),
+        Some(serde_json::json!({ "url": "javascript:alert(1)" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+
+    // project duplication
+    let (status, project_copy) = json_request(
+        &state,
+        "POST",
+        &format!("/api/projects/{project_id}/duplicate"),
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{project_copy}");
+    assert_ne!(project_copy["id"].as_str(), Some(project_id));
+}
+
+#[tokio::test]
+async fn automation_rules_templates_and_presence_endpoints() {
+    let (_dir, state) = state().await;
+
+    let (status, project) = json_request(
+        &state,
+        "POST",
+        "/api/projects",
+        Some(serde_json::json!({
+            "key": "AUT", "name": "Automation Project", "description": "",
+            "status": "active", "color": "#123456"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{project}");
+    let project_id = project["id"].as_str().expect("project id");
+
+    // automation CRUD
+    let (status, rule) = json_request(
+        &state,
+        "POST",
+        "/api/automation",
+        Some(serde_json::json!({
+            "project_id": project_id,
+            "name": "Move done",
+            "trigger_type": "status_change",
+            "trigger_config": {"status": "done"},
+            "action_type": "add_label",
+            "action_config": {"label": "shipped"}
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{rule}");
+    let rule_id = rule["id"].as_str().expect("rule id");
+
+    let (status, rules) = json_request(
+        &state,
+        "GET",
+        &format!("/api/projects/{project_id}/automation"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rules.as_array().expect("array").len(), 1);
+
+    let (status, _) = json_request(
+        &state,
+        "PATCH",
+        &format!("/api/automation/{rule_id}"),
+        Some(serde_json::json!({ "enabled": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, log) = json_request(
+        &state,
+        "GET",
+        &format!("/api/projects/{project_id}/automation/log"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(log.is_array());
+
+    let (status, _) = json_request(
+        &state,
+        "DELETE",
+        &format!("/api/automation/{rule_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // invalid trigger type is rejected
+    let (status, bad) = json_request(
+        &state,
+        "POST",
+        "/api/automation",
+        Some(serde_json::json!({
+            "project_id": project_id,
+            "name": "Bad",
+            "trigger_type": "nope",
+            "trigger_config": {},
+            "action_type": "add_label",
+            "action_config": {"label": "x"}
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+
+    // templates catalog and instantiation
+    let (status, templates) = json_request(&state, "GET", "/api/templates", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let catalog = templates.as_array().expect("templates array");
+    assert!(!catalog.is_empty());
+    let template_id = catalog[0]["id"].as_str().expect("template id");
+
+    let (status, instantiated) = json_request(
+        &state,
+        "POST",
+        "/api/templates/instantiate",
+        Some(serde_json::json!({
+            "template_id": template_id, "key": "TPLX", "name": "From Template"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{instantiated}");
+    assert_eq!(instantiated["key"], "TPLX");
+
+    // presence heartbeat + listing
+    let (status, _) = json_request(
+        &state,
+        "POST",
+        "/api/presence",
+        Some(serde_json::json!({ "view": "board" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, presence) = json_request(&state, "GET", "/api/presence?view=board", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!presence.as_array().expect("presence array").is_empty());
+
+    let (status, other_view) = json_request(&state, "GET", "/api/presence?view=table", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(other_view.as_array().expect("array").is_empty());
+}
+
+#[tokio::test]
+async fn inbound_email_is_secret_gated_and_creates_tasks() {
+    let (_dir, state) = state().await;
+
+    let (status, project) = json_request(
+        &state,
+        "POST",
+        "/api/projects",
+        Some(serde_json::json!({
+            "key": "MAIL", "name": "Mailbox", "description": "",
+            "status": "active", "color": "#123456"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{project}");
+
+    // without configuration the endpoint explains itself
+    let (status, disabled) = json_request(
+        &state,
+        "POST",
+        "/api/inbound-email",
+        Some(serde_json::json!({
+            "secret": "anything", "project_key": "MAIL",
+            "title": "Bug report from email", "body": "details", "from": "user@example.com"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{disabled}");
+
+    // with the token configured the task is filed
+    unsafe {
+        std::env::set_var("PM_INBOUND_EMAIL_TOKEN", "test-secret");
+    }
+    let (status, wrong) = json_request(
+        &state,
+        "POST",
+        "/api/inbound-email",
+        Some(serde_json::json!({
+            "secret": "wrong", "project_key": "MAIL", "title": "x"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{wrong}");
+
+    let (status, created) = json_request(
+        &state,
+        "POST",
+        "/api/inbound-email",
+        Some(serde_json::json!({
+            "secret": "test-secret", "project_key": "MAIL",
+            "title": "Email bug report", "body": "It broke", "from": "reporter@example.com"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["title"], "Email bug report");
+    assert!(
+        created["description"]
+            .as_str()
+            .expect("description")
+            .contains("reporter@example.com")
+    );
+    unsafe {
+        std::env::remove_var("PM_INBOUND_EMAIL_TOKEN");
+    }
+}

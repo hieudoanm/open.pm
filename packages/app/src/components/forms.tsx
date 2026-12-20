@@ -14,6 +14,7 @@ import type {
   Project,
   Sprint,
   Task,
+  WorkflowRules,
 } from '@/lib/types';
 import { KINDS, PRIORITIES, STATUSES } from '@/lib/workflow';
 
@@ -336,7 +337,9 @@ export function ProjectFormModal({
 }: {
   project?: Project;
   members: Member[];
-  onSubmit: (input: CreateProjectInput) => Promise<void>;
+  onSubmit: (
+    input: CreateProjectInput & { workflow_rules?: WorkflowRules }
+  ) => Promise<void>;
   onClose: () => void;
 }) {
   const [form, setForm] = useState<CreateProjectInput>({
@@ -349,6 +352,12 @@ export function ProjectFormModal({
     start_date: project?.start_date ?? null,
     due_date: project?.due_date ?? null,
   });
+  const [rules, setRules] = useState({
+    require_assignee_to_start:
+      project?.workflow_rules?.require_assignee_to_start ?? false,
+    block_done_with_open_blockers:
+      project?.workflow_rules?.block_done_with_open_blockers ?? false,
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -356,7 +365,11 @@ export function ProjectFormModal({
     event.preventDefault();
     setSaving(true);
     try {
-      await onSubmit({ ...form, key: form.key.toUpperCase() });
+      await onSubmit({
+        ...form,
+        key: form.key.toUpperCase(),
+        ...(project ? { workflow_rules: rules } : {}),
+      });
       onClose();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -469,6 +482,41 @@ export function ProjectFormModal({
             ))}
           </div>
         </div>
+        {project ? (
+          <fieldset>
+            <span className="label-text text-base-content/65 mb-2 block text-xs font-medium">
+              Workflow rules
+            </span>
+            <label className="flex cursor-pointer items-center gap-2 py-1 text-sm">
+              <input
+                type="checkbox"
+                className="checkbox checkbox-sm"
+                checked={rules.require_assignee_to_start}
+                onChange={(event) =>
+                  setRules({
+                    ...rules,
+                    require_assignee_to_start: event.target.checked,
+                  })
+                }
+              />
+              Require an assignee before work can start
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 py-1 text-sm">
+              <input
+                type="checkbox"
+                className="checkbox checkbox-sm"
+                checked={rules.block_done_with_open_blockers}
+                onChange={(event) =>
+                  setRules({
+                    ...rules,
+                    block_done_with_open_blockers: event.target.checked,
+                  })
+                }
+              />
+              Block completion while open blockers remain
+            </label>
+          </fieldset>
+        ) : null}
         {error ? (
           <div className="alert alert-error text-sm">{error}</div>
         ) : null}

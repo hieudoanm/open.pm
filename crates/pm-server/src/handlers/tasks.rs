@@ -12,6 +12,7 @@ use pm_store::{activity, attachments, dependencies, tasks, watchers};
 
 use super::{attachments::remove_attachment_file, connection, not_found, notify};
 use crate::auth::CurrentUser;
+use crate::auth::CurrentWorkspace;
 use crate::state::AppState;
 
 /// Spawns the next instance when a recurring task transitions into `done` and
@@ -43,10 +44,11 @@ fn spawn_recurrence_if_newly_done(
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
     Query(query): Query<TaskListQuery>,
 ) -> Result<Json<Vec<Task>>> {
     let conn = connection(&state).await?;
-    Ok(Json(tasks::list_tasks(&conn, &query)?))
+    Ok(Json(tasks::list_tasks(&conn, &workspace.0, &query)?))
 }
 
 pub async fn get(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> Result<Json<Task>> {

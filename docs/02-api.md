@@ -538,3 +538,140 @@ public clients. ID tokens are validated against the provider JWKS for
 signature, issuer, audience, expiry and nonce. First sign-in auto-provisions a
 member-linked user with `PM_OIDC_DEFAULT_ROLE` (default `viewer`); subsequent
 sign-ins reuse the account. States are single-use and expire after ten minutes.
+
+## Workspaces
+
+OpenPM is multi-tenant: every project, task, member, label and milestone
+belongs to a workspace. Requests are scoped with the `x-workspace-id` header;
+when it is absent the server uses the authenticated user's first workspace, so
+single-workspace installations never need the header. Users must be members of
+a workspace to access it.
+
+### `GET /api/workspaces`
+
+Lists workspaces the authenticated user belongs to.
+
+### `POST /api/workspaces`
+
+Creates a workspace (`{ "name": "..." }`); the creator joins as its admin.
+
+### `PATCH /api/workspaces/{id}` / `DELETE /api/workspaces/{id}`
+
+Renames or deletes a workspace. The default workspace cannot be deleted.
+
+### `GET /api/workspaces/{id}/members`
+
+Lists workspace memberships with user details.
+
+### `POST /api/workspaces/{id}/members`
+
+Adds a user to the workspace: `{ "user_id": "...", "role": "admin|member|viewer" }`.
+
+### `DELETE /api/workspaces/{id}/members/{user_id}`
+
+Removes a user from the workspace.
+
+## Search
+
+### `GET /api/search?q=...&project_id=...&limit=25`
+
+Full-text search over task titles, descriptions, project names and comment
+bodies, backed by a SQLite FTS5 index. Returns ranked results with snippets:
+
+```json
+[
+  {
+    "entity_id": "task-1",
+    "entity_type": "task",
+    "project_id": "proj-1",
+    "title": "Dark mode",
+    "snippet": "…matching text…"
+  }
+]
+```
+
+## Project health reports
+
+### `GET /api/projects/{id}/health`
+
+Per-project metrics: task counts, completion progress, overdue counts and
+ratio, open/total estimate points, a weekly completed-points trend and a
+generation timestamp.
+
+### `GET /api/projects/{id}/health.csv`
+
+The same report as a CSV download for spreadsheets and archival.
+
+## Dashboard layouts
+
+### `GET /api/dashboard/layout`
+
+Returns the authenticated user's saved dashboard layout for the current
+workspace, or `{ "layout": null }` when none has been saved.
+
+### `PUT /api/dashboard/layout`
+
+Saves a layout document: `{ "layout": { "widgets": { "metrics": true, ... } } }`.
+The shape is opaque to the server and versioned by the client.
+
+## Bulk operations
+
+### `POST /api/tasks/bulk`
+
+Applies one mutation to many tasks at once:
+
+```json
+{
+  "ids": ["task-1", "task-2"],
+  "status": "in_progress",
+  "assignee_id": "member-1",
+  "sprint_id": null
+}
+```
+
+All fields are optional; `assignee_id`/`sprint_id` use the outer-null pattern.
+The response reports per-task successes and failures so partial application is
+visible.
+
+## Attachments gallery
+
+### `GET /api/gallery`
+
+Lists every attachment in the workspace with task titles and project ids, for
+the project-level file browser.
+
+## OpenAPI
+
+### `GET /api/openapi.json`
+
+A machine-readable OpenAPI 3 description of the public API surface.
+
+## Due-date escalation
+
+The server runs a periodic escalation pass (every few minutes) that creates
+notifications for assignees and watchers of tasks that are overdue or due
+within two days. Each task notifies once per escalation state.
+
+## Workflow rules
+
+Projects carry an optional `workflow_rules` document, editable in project
+settings:
+
+```json
+{
+  "require_assignee_to_start": true,
+  "block_done_with_open_blockers": true
+}
+```
+
+`require_assignee_to_start` rejects moves into `in_progress` without an
+assignee; `block_done_with_open_blockers` rejects moves into `done` while any
+blocking dependency is unfinished. Violations return `400` with an explanatory
+message.
+
+## Cursor pagination
+
+`GET /api/tasks` accepts `cursor` and `limit` (max 500) parameters for
+incremental syncing of large workspaces. Pages are ordered by task id; pass
+the id of the last task in a page as the `cursor` of the next request until a
+page returns fewer than `limit` items.

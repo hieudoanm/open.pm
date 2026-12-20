@@ -97,6 +97,25 @@ It is designed as a small durable system rather than a large SaaS imitation:
 - SQLite foreign keys, indexes and idempotent migrations
 - No secrets committed or required for local development
 
+### Workspace and planning views
+
+- Calendar view with a month grid of due tasks and milestones
+- Full-text search across tasks, projects and comments (SQLite FTS5)
+- Project-level attachments gallery with image previews
+- Multi-workspace tenancy with per-workspace membership and a workspace
+  switcher; one installation hosts isolated teams
+
+### Automation and insight
+
+- Due-date escalation: overdue and due-soon tasks notify assignees and watchers
+- Per-project workflow rules: require an assignee to start work, block
+  completion while open blockers remain
+- Project health reports with points trends and CSV export
+- Workload heatmap forecasting committed estimate load over the next eight weeks
+- Customizable dashboard layouts saved per user and workspace
+- Bulk task operations and cursor pagination for large workspaces
+- Machine-readable OpenAPI description at `/api/openapi.json`
+
 ## Quick start
 
 Requirements:

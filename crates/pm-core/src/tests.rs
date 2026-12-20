@@ -239,3 +239,110 @@ fn domain_serde_defaults_cover_recurrence_and_schema_version() {
         serde_json::from_value(export_value).expect("sparse export");
     assert_eq!(export.schema_version, 1);
 }
+
+#[test]
+fn workspace_search_bulk_and_layout_requests_deserialize() {
+    use crate::{
+        BulkTaskUpdateRequest, CreateWorkspaceRequest, PageQuery, SearchQuery,
+        UpdateDashboardLayoutRequest, UpdateWorkspaceRequest,
+    };
+
+    let workspace: CreateWorkspaceRequest =
+        serde_json::from_value(json!({ "name": "Team Space" })).unwrap();
+    assert_eq!(workspace.name, "Team Space");
+
+    let rename: UpdateWorkspaceRequest =
+        serde_json::from_value(json!({ "name": "Renamed" })).unwrap();
+    assert_eq!(rename.name.as_deref(), Some("Renamed"));
+    let empty_rename: UpdateWorkspaceRequest = serde_json::from_value(json!({})).unwrap();
+    assert!(empty_rename.name.is_none());
+
+    let search: SearchQuery = serde_json::from_value(json!({ "q": "dark mode" })).unwrap();
+    assert_eq!(search.q, "dark mode");
+    assert!(search.project_id.is_none());
+    assert!(search.limit.is_none());
+
+    let full_search: SearchQuery =
+        serde_json::from_value(json!({ "q": "x", "project_id": "p1", "limit": 10 })).unwrap();
+    assert_eq!(full_search.limit, Some(10));
+
+    let bulk: BulkTaskUpdateRequest =
+        serde_json::from_value(json!({ "ids": ["t1"], "status": "done", "assignee_id": null }))
+            .unwrap();
+    assert_eq!(bulk.ids, vec!["t1".to_string()]);
+    assert_eq!(bulk.status.as_deref(), Some("done"));
+    assert!(bulk.priority.is_none());
+    assert!(bulk.sprint_id.is_none());
+    let bulk_clear: BulkTaskUpdateRequest =
+        serde_json::from_value(json!({ "ids": ["t1"], "assignee_id": "m1" })).unwrap();
+    assert_eq!(bulk_clear.assignee_id, Some(Some("m1".into())));
+
+    let layout: UpdateDashboardLayoutRequest =
+        serde_json::from_value(json!({ "layout": { "widgets": { "metrics": false } } })).unwrap();
+    assert_eq!(layout.layout["widgets"]["metrics"], json!(false));
+
+    let page: PageQuery = serde_json::from_value(json!({ "cursor": "t9", "limit": 50 })).unwrap();
+    assert_eq!(page.cursor.as_deref(), Some("t9"));
+    assert_eq!(page.limit, Some(50));
+    let empty_page: PageQuery = serde_json::from_value(json!({})).unwrap();
+    assert!(empty_page.cursor.is_none());
+}
+
+#[test]
+fn workspace_domain_types_round_trip() {
+    use crate::{DashboardLayout, ProjectHealth, SearchResult, Workspace, WorkspaceMembership};
+
+    let workspace: Workspace = serde_json::from_value(json!({
+        "id": "ws-1",
+        "name": "Space",
+        "slug": "space",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+    }))
+    .unwrap();
+    assert_eq!(workspace.slug, "space");
+
+    let membership: WorkspaceMembership = serde_json::from_value(json!({
+        "workspace_id": "ws-1",
+        "user_id": "u1",
+        "role": "admin",
+        "created_at": "2026-01-01T00:00:00Z"
+    }))
+    .unwrap();
+    assert_eq!(membership.role, "admin");
+
+    let result: SearchResult = serde_json::from_value(json!({
+        "entity_id": "t1",
+        "entity_type": "task",
+        "project_id": "p1",
+        "title": "Task",
+        "snippet": "snip"
+    }))
+    .unwrap();
+    assert_eq!(result.entity_type, "task");
+
+    let layout: DashboardLayout = serde_json::from_value(json!({
+        "user_id": "u1",
+        "workspace_id": "ws-1",
+        "layout": {},
+        "updated_at": "2026-01-01T00:00:00Z"
+    }))
+    .unwrap();
+    assert_eq!(layout.workspace_id, "ws-1");
+
+    let health: ProjectHealth = serde_json::from_value(json!({
+        "project": {
+            "id": "p1", "workspace_id": "ws-1", "key": "CORE", "name": "Core",
+            "description": "", "status": "active", "lead_id": null, "color": "#fff",
+            "start_date": null, "due_date": null,
+            "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+            "workflow_rules": {}
+        },
+        "task_count": 5, "done_count": 2, "overdue_count": 1,
+        "open_points": 9.0, "total_points": 20.0, "progress": 0.4,
+        "overdue_ratio": 0.2, "points_trend": [],
+        "generated_at": "2026-01-01T00:00:00Z"
+    }))
+    .unwrap();
+    assert_eq!(health.task_count, 5);
+}

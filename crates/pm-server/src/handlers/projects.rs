@@ -7,11 +7,15 @@ use pm_core::{CreateProjectRequest, Project, Result, UpdateProjectRequest};
 use pm_store::{activity, attachments, projects, tasks};
 
 use super::{attachments::remove_attachment_file, connection, not_found};
+use crate::auth::CurrentWorkspace;
 use crate::state::AppState;
 
-pub async fn list(State(state): State<Arc<AppState>>) -> Result<Json<Vec<Project>>> {
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
+) -> Result<Json<Vec<Project>>> {
     let conn = connection(&state).await?;
-    Ok(Json(projects::list_projects(&conn)?))
+    Ok(Json(projects::list_projects(&conn, &workspace.0)?))
 }
 
 pub async fn get(
@@ -26,10 +30,11 @@ pub async fn get(
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
     Json(request): Json<CreateProjectRequest>,
 ) -> Result<Json<Project>> {
     let conn = connection(&state).await?;
-    let project = projects::create_project(&conn, &request)?;
+    let project = projects::create_project(&conn, &workspace.0, &request)?;
     activity::record_activity(
         &conn,
         Some(&project.id),
@@ -68,12 +73,15 @@ pub async fn remove(
     let project = projects::get_project(&conn, &id)?.ok_or_else(|| not_found("project"))?;
     let project_tasks = tasks::list_tasks(
         &conn,
+        &project.workspace_id,
         &pm_core::TaskListQuery {
             project_id: Some(id.clone()),
             status: None,
             assignee_id: None,
             sprint_id: None,
             search: None,
+            cursor: None,
+            limit: None,
         },
     )?;
     let task_ids: std::collections::HashSet<&str> =

@@ -5,19 +5,24 @@ use rusqlite::{Connection, params};
 
 use crate::{activity, internal, members, projects};
 
-fn scalar_i64(conn: &Connection, sql: &str) -> Result<i64> {
-    conn.query_row(sql, [], |row| row.get(0))
+fn scalar_i64(conn: &Connection, sql: &str, workspace_id: &str) -> Result<i64> {
+    conn.query_row(sql, params![workspace_id], |row| row.get(0))
         .map_err(|error| internal("dashboard count", error))
 }
 
-fn scalar_f64(conn: &Connection, sql: &str) -> Result<f64> {
-    conn.query_row(sql, [], |row| row.get(0))
+fn scalar_f64(conn: &Connection, sql: &str, workspace_id: &str) -> Result<f64> {
+    conn.query_row(sql, params![workspace_id], |row| row.get(0))
         .map_err(|error| internal("dashboard total", error))
 }
 
-pub fn dashboard(conn: &Connection) -> Result<Dashboard> {
+/// Restricts a tasks-table query to one tenant: every task belongs to a
+/// project, and projects carry the workspace.
+const WS: &str = "project_id IN (SELECT id FROM projects WHERE workspace_id = ?1)";
+const WS_PROJECTS: &str = "workspace_id = ?1";
+
+pub fn dashboard(conn: &Connection, workspace_id: &str) -> Result<Dashboard> {
     let mut project_summaries = Vec::new();
-    for project in projects::list_projects(conn)? {
+    for project in projects::list_projects(conn, workspace_id)? {
         let (task_count, done_count, open_points, overdue_count): (i64, i64, f64, i64) = conn
             .query_row(
                 "SELECT COUNT(*),
@@ -39,7 +44,7 @@ pub fn dashboard(conn: &Connection) -> Result<Dashboard> {
     }
 
     let mut workload = Vec::new();
-    for member in members::list_members(conn)? {
+    for member in members::list_members(conn, workspace_id)? {
         let (assigned_count, in_progress_count, open_points, overdue_count): (i64, i64, f64, i64) = conn
             .query_row(
                 "SELECT COUNT(*),
@@ -61,57 +66,85 @@ pub fn dashboard(conn: &Connection) -> Result<Dashboard> {
     }
 
     Ok(Dashboard {
-        project_count: scalar_i64(conn, "SELECT COUNT(*) FROM projects")?,
+        project_count: scalar_i64(
+            conn,
+            &format!("SELECT COUNT(*) FROM projects WHERE {WS_PROJECTS}"),
+            workspace_id,
+        )?,
         active_project_count: scalar_i64(
             conn,
-            "SELECT COUNT(*) FROM projects WHERE status = 'active'",
+            &format!("SELECT COUNT(*) FROM projects WHERE status = 'active' AND {WS_PROJECTS}"),
+            workspace_id,
         )?,
-        task_count: scalar_i64(conn, "SELECT COUNT(*) FROM tasks")?,
+        task_count: scalar_i64(
+            conn,
+            &format!("SELECT COUNT(*) FROM tasks WHERE {WS}"),
+            workspace_id,
+        )?,
         open_task_count: scalar_i64(
             conn,
-            "SELECT COUNT(*) FROM tasks WHERE status NOT IN ('done', 'cancelled')",
+            &format!(
+                "SELECT COUNT(*) FROM tasks WHERE status NOT IN ('done', 'cancelled') AND {WS}"
+            ),
+            workspace_id,
         )?,
-        done_task_count: scalar_i64(conn, "SELECT COUNT(*) FROM tasks WHERE status = 'done'")?,
+        done_task_count: scalar_i64(
+            conn,
+            &format!("SELECT COUNT(*) FROM tasks WHERE status = 'done' AND {WS}"),
+            workspace_id,
+        )?,
         overdue_task_count: scalar_i64(
             conn,
-            "SELECT COUNT(*) FROM tasks WHERE status NOT IN ('done', 'cancelled') AND due_date IS NOT NULL AND due_date < date('now')",
+            &format!(
+                "SELECT COUNT(*) FROM tasks WHERE status NOT IN ('done', 'cancelled') AND due_date IS NOT NULL AND due_date < date('now') AND {WS}"
+            ),
+            workspace_id,
         )?,
-        total_points: scalar_f64(conn, "SELECT COALESCE(SUM(estimate), 0) FROM tasks")?,
+        total_points: scalar_f64(
+            conn,
+            &format!("SELECT COALESCE(SUM(estimate), 0) FROM tasks WHERE {WS}"),
+            workspace_id,
+        )?,
         open_points: scalar_f64(
             conn,
-            "SELECT COALESCE(SUM(estimate), 0) FROM tasks WHERE status NOT IN ('done', 'cancelled')",
+            &format!(
+                "SELECT COALESCE(SUM(estimate), 0) FROM tasks WHERE status NOT IN ('done', 'cancelled') AND {WS}"
+            ),
+            workspace_id,
         )?,
         projects: project_summaries,
         workload,
         recent_activity: activity::list_activity(
             conn,
+            workspace_id,
             &ActivityQuery {
                 project_id: None,
                 limit: Some(12),
             },
         )?,
-        velocity: velocity(conn)?,
-        burndown: burndown(conn)?,
-        avg_cycle_days: avg_cycle_days(conn)?,
+        velocity: velocity(conn, workspace_id)?,
+        burndown: burndown(conn, workspace_id)?,
+        avg_cycle_days: avg_cycle_days(conn, workspace_id)?,
     })
 }
 
 /// Completed points per sprint, most recently ended first. Only closed/active
 /// sprints with completed work appear.
-fn velocity(conn: &Connection) -> Result<Vec<SprintVelocity>> {
+fn velocity(conn: &Connection, workspace_id: &str) -> Result<Vec<SprintVelocity>> {
     let mut statement = conn
         .prepare(
             "SELECT sprints.id, sprints.name, sprints.project_id,
                     COALESCE(SUM(tasks.estimate), 0), COUNT(tasks.id)
              FROM sprints
              JOIN tasks ON tasks.sprint_id = sprints.id AND tasks.status = 'done'
+             JOIN projects ON projects.id = sprints.project_id AND projects.workspace_id = ?1
              GROUP BY sprints.id
              ORDER BY sprints.end_date DESC NULLS LAST
              LIMIT 12",
         )
         .map_err(|error| internal("prepare velocity", error))?;
     let rows = statement
-        .query_map([], |row| {
+        .query_map(params![workspace_id], |row| {
             Ok(SprintVelocity {
                 sprint_id: row.get(0)?,
                 sprint_name: row.get(1)?,
@@ -130,15 +163,16 @@ fn velocity(conn: &Connection) -> Result<Vec<SprintVelocity>> {
 
 /// Reconstructs open work over the last 30 days from creation and completion
 /// timestamps. Cancellation is approximated as completion for the series.
-fn burndown(conn: &Connection) -> Result<Vec<BurndownPoint>> {
+fn burndown(conn: &Connection, workspace_id: &str) -> Result<Vec<BurndownPoint>> {
     let mut points = Vec::new();
     for days_ago in (0..30).rev() {
         let (open_count, open_points): (i64, f64) = conn
             .query_row(
                 "SELECT COUNT(*), COALESCE(SUM(estimate), 0) FROM tasks
                  WHERE date(created_at) <= date('now', ?1)
-                   AND (completed_at IS NULL OR date(completed_at) > date('now', ?1))",
-                rusqlite::params![format!("-{days_ago} days")],
+                   AND (completed_at IS NULL OR date(completed_at) > date('now', ?1))
+                   AND project_id IN (SELECT id FROM projects WHERE workspace_id = ?2)",
+                rusqlite::params![format!("-{days_ago} days"), workspace_id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(|error| internal("burndown", error))?;
@@ -158,11 +192,12 @@ fn burndown(conn: &Connection) -> Result<Vec<BurndownPoint>> {
     Ok(points)
 }
 
-fn avg_cycle_days(conn: &Connection) -> Result<f64> {
+fn avg_cycle_days(conn: &Connection, workspace_id: &str) -> Result<f64> {
     conn.query_row(
         "SELECT COALESCE(AVG(julianday(completed_at) - julianday(created_at)), 0)
-         FROM tasks WHERE completed_at IS NOT NULL AND status = 'done'",
-        [],
+         FROM tasks WHERE completed_at IS NOT NULL AND status = 'done'
+         AND project_id IN (SELECT id FROM projects WHERE workspace_id = ?1)",
+        params![workspace_id],
         |row| row.get(0),
     )
     .map_err(|error| internal("cycle time", error))

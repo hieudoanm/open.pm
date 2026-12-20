@@ -1,12 +1,15 @@
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   PiArrowRight,
   PiCheckCircle,
   PiClock,
   PiFolderOpen,
   PiPlus,
+  PiSliders,
   PiWarning,
 } from 'react-icons/pi';
+
+import { api } from '@/lib/api';
 
 import type { Activity, Dashboard, Member, Project, Task } from '@/lib/types';
 import {
@@ -135,6 +138,94 @@ function Metric({
   );
 }
 
+const WIDGETS = [
+  { id: 'metrics', label: 'Portfolio metrics' },
+  { id: 'charts', label: 'Velocity and burndown' },
+  { id: 'projects', label: 'Project health' },
+  { id: 'attention', label: 'Needs attention and activity' },
+] as const;
+
+type WidgetId = (typeof WIDGETS)[number]['id'];
+
+function useDashboardLayout() {
+  const [widgets, setWidgets] = useState<Record<WidgetId, boolean>>({
+    metrics: true,
+    charts: true,
+    projects: true,
+    attention: true,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ layout: { widgets?: Record<string, boolean> } | null }>(
+      '/api/dashboard/layout'
+    )
+      .then((response) => {
+        if (cancelled || !response.layout?.widgets) {
+          return;
+        }
+        setWidgets((current) => ({
+          ...current,
+          ...response.layout!.widgets,
+        }));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const toggle = useCallback((id: WidgetId) => {
+    setWidgets((current) => {
+      const next = { ...current, [id]: !current[id] };
+      void api('/api/dashboard/layout', {
+        method: 'PUT',
+        body: JSON.stringify({ layout: { widgets: next } }),
+      }).catch(() => undefined);
+      return next;
+    });
+  }, []);
+
+  return { widgets, toggle };
+}
+
+export function LayoutMenu({
+  widgets,
+  toggle,
+}: {
+  widgets: Record<WidgetId, boolean>;
+  toggle: (id: WidgetId) => void;
+}) {
+  return (
+    <div className="dropdown dropdown-end">
+      <button
+        type="button"
+        tabIndex={0}
+        className="btn btn-ghost btn-sm"
+        aria-label="Customize dashboard">
+        <PiSliders /> Customize
+      </button>
+      <ul
+        tabIndex={0}
+        className="dropdown-content menu rounded-box border-base-300 bg-base-100 z-20 w-56 border p-2 shadow-lg">
+        {WIDGETS.map((widget) => (
+          <li key={widget.id}>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                className="checkbox checkbox-sm"
+                checked={widgets[widget.id]}
+                onChange={() => toggle(widget.id)}
+              />
+              {widget.label}
+            </label>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function DashboardView({
   dashboard,
   projects,
@@ -158,6 +249,7 @@ export default function DashboardView({
   canWrite?: boolean;
   canAdmin?: boolean;
 }) {
+  const { widgets, toggle } = useDashboardLayout();
   if (!dashboard) {
     return (
       <EmptyState
@@ -183,6 +275,7 @@ export default function DashboardView({
         description="A concise operational view of projects, open work, capacity and recent decisions."
         actions={
           <>
+            <LayoutMenu widgets={widgets} toggle={toggle} />
             {canAdmin ? (
               <button className="btn btn-outline" onClick={onNewProject}>
                 <PiFolderOpen /> New project
@@ -196,6 +289,7 @@ export default function DashboardView({
           </>
         }
       />
+      {widgets.metrics ? (
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Metric
           label="Active projects"
@@ -222,8 +316,10 @@ export default function DashboardView({
           icon={<PiWarning className="size-5" />}
         />
       </div>
+      ) : null}
 
-      {dashboard.velocity.length || dashboard.burndown.length > 1 ? (
+      {widgets.charts &&
+      (dashboard.velocity.length || dashboard.burndown.length > 1) ? (
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <VelocityChart points={dashboard.velocity} />
           <div className="space-y-4">
@@ -249,6 +345,7 @@ export default function DashboardView({
       ) : null}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.5fr_1fr]">
+        {widgets.projects ? (
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold">Project health</h2>
@@ -307,7 +404,9 @@ export default function DashboardView({
             })}
           </div>
         </section>
+        ) : null}
 
+        {widgets.attention ? (
         <section className="space-y-4">
           <h2 className="text-lg font-semibold">Needs attention</h2>
           <div className="card bg-base-100">
@@ -383,6 +482,7 @@ export default function DashboardView({
             </div>
           </div>
         </section>
+        ) : null}
       </div>
     </div>
   );

@@ -6,7 +6,7 @@ use crate::{
     taxonomy, watchers,
 };
 
-pub fn export_workspace(conn: &Connection) -> Result<WorkspaceExport> {
+pub fn export_workspace(conn: &Connection, workspace_id: &str) -> Result<WorkspaceExport> {
     let mut statement = conn
         .prepare(
             "SELECT id, task_id, author_id, body, created_at, updated_at FROM comments ORDER BY created_at",
@@ -32,18 +32,21 @@ pub fn export_workspace(conn: &Connection) -> Result<WorkspaceExport> {
     Ok(WorkspaceExport {
         schema_version: crate::import::SUPPORTED_SCHEMA_VERSION,
         exported_at: crate::now(),
-        members: members::list_members(conn)?,
-        projects: projects::list_projects(conn)?,
+        members: members::list_members(conn, workspace_id)?,
+        projects: projects::list_projects(conn, workspace_id)?,
         sprints: taxonomy::list_sprints(conn, None)?,
-        labels: taxonomy::list_labels(conn)?,
+        labels: taxonomy::list_labels(conn, workspace_id)?,
         tasks: tasks::list_tasks(
             conn,
+            workspace_id,
             &TaskListQuery {
                 project_id: None,
                 status: None,
                 assignee_id: None,
                 sprint_id: None,
                 search: None,
+                cursor: None,
+                limit: None,
             },
         )?,
         comments,
@@ -51,6 +54,7 @@ pub fn export_workspace(conn: &Connection) -> Result<WorkspaceExport> {
         users: auth::list_users(conn)?,
         activity: activity::list_activity(
             conn,
+            workspace_id,
             &ActivityQuery {
                 project_id: None,
                 limit: Some(500),

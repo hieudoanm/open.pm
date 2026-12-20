@@ -57,9 +57,13 @@ pub fn list_all_watchers(conn: &Connection) -> Result<Vec<WatcherLink>> {
 
 /// Extracts member ids mentioned as `@Name` in a comment body. Mentioned
 /// members are matched case-insensitively against their full display name.
-pub fn mentioned_member_ids(conn: &Connection, body: &str) -> Result<Vec<String>> {
+pub fn mentioned_member_ids(
+    conn: &Connection,
+    workspace_id: &str,
+    body: &str,
+) -> Result<Vec<String>> {
     let mut result = Vec::new();
-    for member in crate::members::list_members(conn)? {
+    for member in crate::members::list_members(conn, workspace_id)? {
         let needle = format!("@{}", member.name.to_lowercase());
         if body.to_lowercase().contains(&needle) {
             result.push(member.id);

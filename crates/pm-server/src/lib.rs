@@ -5,6 +5,7 @@
 
 pub mod app;
 pub mod auth;
+pub mod escalation;
 pub mod handlers;
 pub mod oidc;
 pub mod state;

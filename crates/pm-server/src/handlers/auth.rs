@@ -90,6 +90,7 @@ pub async fn setup(
     let password_hash = hash_password(&request.password)?;
     let member = members::create_member(
         &conn,
+        "ws-default",
         &CreateMemberRequest {
             name: request.name.clone(),
             email: request.email.clone(),
@@ -106,6 +107,7 @@ pub async fn setup(
         "admin",
         Some(&member.id),
     )?;
+    pm_store::workspaces::add_member(&conn, "ws-default", &user.id, "admin")?;
     login_response(&conn, user)
 }
 
@@ -170,6 +172,9 @@ pub async fn create_user(
         &request.role,
         request.member_id.as_deref(),
     )?;
+    // New users join the default workspace so they can sign in immediately;
+    // workspace admins grant access to additional tenants explicitly.
+    pm_store::workspaces::add_member(&conn, "ws-default", &user.id, &request.role)?;
     Ok(Json(user))
 }
 

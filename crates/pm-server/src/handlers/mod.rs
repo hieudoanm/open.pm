@@ -7,14 +7,18 @@ use pm_store::{
     ConnectionManager, activity as activity_store, dashboard as dashboard_store, export,
 };
 
+use crate::auth::CurrentWorkspace;
 use crate::state::AppState;
 
 pub mod activity;
 pub mod attachments;
 pub mod auth;
+pub mod bulk;
 pub mod comments;
+pub mod health_reports;
 pub mod import_export;
 pub mod labels;
+pub mod layouts;
 pub mod members;
 pub mod milestones;
 pub mod notifications;
@@ -22,9 +26,11 @@ pub mod notify;
 pub mod projects;
 pub mod realtime;
 pub mod saved_views;
+pub mod search;
 pub mod sprints;
 pub mod tasks;
 pub mod webhooks;
+pub mod workspaces;
 
 pub(crate) type Connection = deadpool::managed::Object<ConnectionManager>;
 
@@ -48,16 +54,20 @@ pub async fn health() -> Json<Health> {
     })
 }
 
-pub async fn dashboard(State(state): State<Arc<AppState>>) -> Result<Json<pm_core::Dashboard>> {
+pub async fn dashboard(
+    State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
+) -> Result<Json<pm_core::Dashboard>> {
     let conn = connection(&state).await?;
-    Ok(Json(dashboard_store::dashboard(&conn)?))
+    Ok(Json(dashboard_store::dashboard(&conn, &workspace.0)?))
 }
 
 pub async fn export_workspace(
     State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
 ) -> Result<Json<pm_core::WorkspaceExport>> {
     let conn = connection(&state).await?;
-    Ok(Json(export::export_workspace(&conn)?))
+    Ok(Json(export::export_workspace(&conn, &workspace.0)?))
 }
 
 pub async fn seed_workspace(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::Value>> {
@@ -68,8 +78,13 @@ pub async fn seed_workspace(State(state): State<Arc<AppState>>) -> Result<Json<s
 
 pub async fn activity(
     State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
     axum::extract::Query(query): axum::extract::Query<pm_core::ActivityQuery>,
 ) -> Result<Json<Vec<pm_core::Activity>>> {
     let conn = connection(&state).await?;
-    Ok(Json(activity_store::list_activity(&conn, &query)?))
+    Ok(Json(activity_store::list_activity(
+        &conn,
+        &workspace.0,
+        &query,
+    )?))
 }

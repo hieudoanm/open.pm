@@ -1,3 +1,4 @@
+use crate::internal;
 use pm_core::{AppError, Result};
 use rusqlite::Connection;
 
@@ -226,13 +227,50 @@ pub fn migrate_db(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_saved_views_user ON saved_views(user_id);
         CREATE INDEX IF NOT EXISTS idx_milestones_project ON milestones(project_id);
         CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
-        CREATE INDEX IF NOT EXISTS idx_auth_events_email ON auth_events(email, created_at);",
+        CREATE INDEX IF NOT EXISTS idx_auth_events_email ON auth_events(email, created_at);
+
+        CREATE TABLE IF NOT EXISTS workspaces (
+            id         TEXT PRIMARY KEY,
+            name       TEXT NOT NULL,
+            slug       TEXT UNIQUE NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS workspace_members (
+            workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+            user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            role         TEXT NOT NULL DEFAULT 'member',
+            created_at   TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, user_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS dashboard_layouts (
+            user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+            layout       TEXT NOT NULL DEFAULT '{}',
+            updated_at   TEXT NOT NULL,
+            PRIMARY KEY (user_id, workspace_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_workspace_members_user ON workspace_members(user_id);",
     )
     .map_err(|error| AppError::Internal(format!("migrate: {error}")))?;
 
     add_column_if_missing(conn, "tasks", "recurrence", "TEXT NOT NULL DEFAULT 'none'")?;
     add_column_if_missing(conn, "tasks", "recurrence_of", "TEXT")?;
     add_column_if_missing(conn, "comments", "updated_at", "TEXT")?;
+    add_column_if_missing(conn, "projects", "workspace_id", "TEXT")?;
+    add_column_if_missing(conn, "members", "workspace_id", "TEXT")?;
+    add_column_if_missing(conn, "labels", "workspace_id", "TEXT")?;
+    add_column_if_missing(
+        conn,
+        "projects",
+        "workflow_rules",
+        "TEXT NOT NULL DEFAULT '{}'",
+    )?;
+    backfill_default_workspace(conn)?;
+    create_search_index(conn)?;
     Ok(())
 }
 
@@ -259,5 +297,115 @@ fn add_column_if_missing(
         "ALTER TABLE {table} ADD COLUMN {column} {definition}"
     ))
     .map_err(|error| AppError::Internal(format!("migrate {table}.{column}: {error}")))?;
+    Ok(())
+}
+
+/// Every pre-tenancy database belongs to one implicit workspace. Creating it
+/// lazily here keeps upgrades non-destructive: existing rows are assigned to
+/// the default workspace and every existing user becomes a member.
+fn backfill_default_workspace(conn: &Connection) -> Result<()> {
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM workspaces", [], |row| row.get(0))
+        .map_err(|error| internal("count workspaces", error))?;
+    if count > 0 {
+        return Ok(());
+    }
+    let now = crate::now();
+    conn.execute(
+        "INSERT INTO workspaces (id, name, slug, created_at, updated_at)
+         VALUES ('ws-default', 'Default workspace', 'default', ?1, ?1)",
+        rusqlite::params![now],
+    )
+    .map_err(|error| internal("create default workspace", error))?;
+    for table in ["projects", "members", "labels"] {
+        conn.execute(
+            &format!("UPDATE {table} SET workspace_id = 'ws-default' WHERE workspace_id IS NULL"),
+            [],
+        )
+        .map_err(|error| internal(&format!("backfill {table}"), error))?;
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role, created_at)
+         SELECT 'ws-default', id, role, ?1 FROM users",
+        rusqlite::params![now],
+    )
+    .map_err(|error| internal("backfill workspace members", error))?;
+    Ok(())
+}
+
+/// FTS5 external-content index over task titles/descriptions and comment
+/// bodies. Triggers keep it in sync; `rebuild_search_index` repairs drift
+/// after imports. FTS5 is compiled into SQLite by default since 3.9.
+fn create_search_index(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
+            entity_id UNINDEXED,
+            entity_type UNINDEXED,
+            project_id UNINDEXED,
+            title,
+            body
+        );
+
+        CREATE TRIGGER IF NOT EXISTS tasks_search_insert AFTER INSERT ON tasks BEGIN
+            INSERT INTO search_index (entity_id, entity_type, project_id, title, body)
+            VALUES (new.id, 'task', new.project_id, new.title, new.description);
+        END;
+        CREATE TRIGGER IF NOT EXISTS tasks_search_update AFTER UPDATE ON tasks BEGIN
+            DELETE FROM search_index WHERE entity_id = old.id AND entity_type = 'task';
+            INSERT INTO search_index (entity_id, entity_type, project_id, title, body)
+            VALUES (new.id, 'task', new.project_id, new.title, new.description);
+        END;
+        CREATE TRIGGER IF NOT EXISTS tasks_search_delete AFTER DELETE ON tasks BEGIN
+            DELETE FROM search_index WHERE entity_id = old.id AND entity_type = 'task';
+        END;
+        CREATE TRIGGER IF NOT EXISTS comments_search_insert AFTER INSERT ON comments BEGIN
+            INSERT INTO search_index (entity_id, entity_type, project_id, title, body)
+            SELECT new.id, 'comment', t.project_id, '', new.body
+            FROM tasks t WHERE t.id = new.task_id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS comments_search_delete AFTER DELETE ON comments BEGIN
+            DELETE FROM search_index WHERE entity_id = old.id AND entity_type = 'comment';
+        END;
+        CREATE TRIGGER IF NOT EXISTS projects_search_insert AFTER INSERT ON projects BEGIN
+            INSERT INTO search_index (entity_id, entity_type, project_id, title, body)
+            VALUES (new.id, 'project', new.id, new.name, new.description);
+        END;
+        CREATE TRIGGER IF NOT EXISTS projects_search_update AFTER UPDATE ON projects BEGIN
+            DELETE FROM search_index WHERE entity_id = old.id AND entity_type = 'project';
+            INSERT INTO search_index (entity_id, entity_type, project_id, title, body)
+            VALUES (new.id, 'project', new.id, new.name, new.description);
+        END;
+        CREATE TRIGGER IF NOT EXISTS projects_search_delete AFTER DELETE ON projects BEGIN
+            DELETE FROM search_index WHERE entity_id = old.id AND entity_type = 'project';
+        END;",
+    )
+    .map_err(|error| AppError::Internal(format!("create search index: {error}")))?;
+    // Existing rows predate the triggers; rebuild once when the index is empty.
+    let indexed: i64 = conn
+        .query_row("SELECT COUNT(*) FROM search_index", [], |row| row.get(0))
+        .unwrap_or(0);
+    let tasks: i64 = conn
+        .query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get(0))
+        .unwrap_or(0);
+    if indexed == 0 && tasks > 0 {
+        rebuild_search_index(conn)?;
+    }
+    Ok(())
+}
+
+/// Rebuilds the FTS index from source tables. Idempotent and cheap at
+/// self-hosted scale; used after migrations and workspace imports.
+pub fn rebuild_search_index(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "DELETE FROM search_index;
+         INSERT INTO search_index (entity_id, entity_type, project_id, title, body)
+         SELECT id, 'task', project_id, title, description FROM tasks;
+         INSERT INTO search_index (entity_id, entity_type, project_id, title, body)
+         SELECT c.id, 'comment', t.project_id, '', c.body
+         FROM comments c JOIN tasks t ON t.id = c.task_id;
+         INSERT INTO search_index (entity_id, entity_type, project_id, title, body)
+         SELECT id, 'project', id, name, description FROM projects;",
+    )
+    .map_err(|error| AppError::Internal(format!("rebuild search index: {error}")))?;
     Ok(())
 }

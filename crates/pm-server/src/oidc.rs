@@ -344,6 +344,7 @@ pub async fn callback(
             // linked together, with an unusable random password (SSO-only).
             let member = members::create_member(
                 &conn,
+                "ws-default",
                 &pm_core::CreateMemberRequest {
                     name: display_name.clone(),
                     email: email.clone(),
@@ -363,6 +364,7 @@ pub async fn callback(
                 &config.default_role,
                 Some(&member.id),
             )?;
+            pm_store::workspaces::add_member(&conn, "ws-default", &user.id, &config.default_role)?;
             auth_store::record_auth_event(&conn, &email, "oidc.provisioned", &config.default_role)?;
             user
         }

@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 fn default_project_status() -> String {
     "active".to_string()
@@ -71,6 +71,7 @@ pub struct UpdateProjectRequest {
     pub color: Option<String>,
     pub start_date: Option<Option<String>>,
     pub due_date: Option<Option<String>>,
+    pub workflow_rules: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -174,6 +175,8 @@ pub struct TaskListQuery {
     pub assignee_id: Option<String>,
     pub sprint_id: Option<String>,
     pub search: Option<String>,
+    pub cursor: Option<String>,
+    pub limit: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -304,4 +307,43 @@ fn default_webhook_events() -> String {
 
 fn default_true() -> bool {
     true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateWorkspaceRequest {
+    pub name: String,
+    #[serde(default)]
+    pub slug: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateWorkspaceRequest {
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SearchQuery {
+    pub q: String,
+    pub project_id: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateDashboardLayoutRequest {
+    pub layout: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BulkTaskUpdateRequest {
+    pub ids: Vec<String>,
+    pub status: Option<String>,
+    pub priority: Option<String>,
+    pub assignee_id: Option<Option<String>>,
+    pub sprint_id: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PageQuery {
+    pub cursor: Option<String>,
+    pub limit: Option<i64>,
 }

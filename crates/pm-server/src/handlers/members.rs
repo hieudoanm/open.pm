@@ -7,11 +7,15 @@ use pm_core::{CreateMemberRequest, Member, Result, UpdateMemberRequest};
 use pm_store::{activity, members};
 
 use super::{connection, not_found};
+use crate::auth::CurrentWorkspace;
 use crate::state::AppState;
 
-pub async fn list(State(state): State<Arc<AppState>>) -> Result<Json<Vec<Member>>> {
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
+) -> Result<Json<Vec<Member>>> {
     let conn = connection(&state).await?;
-    Ok(Json(members::list_members(&conn)?))
+    Ok(Json(members::list_members(&conn, &workspace.0)?))
 }
 
 pub async fn get(
@@ -26,10 +30,11 @@ pub async fn get(
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
     Json(request): Json<CreateMemberRequest>,
 ) -> Result<Json<Member>> {
     let conn = connection(&state).await?;
-    let member = members::create_member(&conn, &request)?;
+    let member = members::create_member(&conn, &workspace.0, &request)?;
     activity::record_activity(
         &conn,
         None,

@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Member {
     pub id: String,
+    #[serde(default)]
+    pub workspace_id: String,
     pub name: String,
     pub email: String,
     pub role: String,
@@ -15,6 +17,10 @@ pub struct Member {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
     pub id: String,
+    #[serde(default)]
+    pub workspace_id: String,
+    #[serde(default)]
+    pub workflow_rules: serde_json::Value,
     pub key: String,
     pub name: String,
     pub description: String,
@@ -43,6 +49,8 @@ pub struct Sprint {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Label {
     pub id: String,
+    #[serde(default)]
+    pub workspace_id: String,
     pub name: String,
     pub color: String,
     pub created_at: String,
@@ -318,6 +326,60 @@ pub struct WorkspaceExport {
 pub struct WatcherLink {
     pub task_id: String,
     pub member_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Workspace {
+    pub id: String,
+    pub name: String,
+    pub slug: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceMembership {
+    pub workspace_id: String,
+    pub user_id: String,
+    pub role: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchResult {
+    pub entity_id: String,
+    pub entity_type: String,
+    pub project_id: String,
+    pub title: String,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectHealth {
+    pub project: Project,
+    pub task_count: i64,
+    pub done_count: i64,
+    pub overdue_count: i64,
+    pub open_points: f64,
+    pub total_points: f64,
+    pub progress: f64,
+    pub overdue_ratio: f64,
+    pub points_trend: Vec<PointsTrendPoint>,
+    pub generated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PointsTrendPoint {
+    pub week: String,
+    pub completed_points: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DashboardLayout {
+    pub user_id: String,
+    pub workspace_id: String,
+    pub layout: serde_json::Value,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

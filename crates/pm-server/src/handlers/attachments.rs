@@ -222,3 +222,16 @@ pub async fn remove(
     }
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// Project-level attachment browser: every file in the workspace with task
+/// and project context, newest first.
+pub async fn gallery(
+    State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<crate::auth::CurrentWorkspace>,
+) -> Result<Json<Vec<serde_json::Value>>> {
+    let conn = connection(&state).await?;
+    Ok(Json(pm_store::attachments::list_workspace_attachments(
+        &conn,
+        &workspace.0,
+    )?))
+}

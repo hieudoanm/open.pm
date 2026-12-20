@@ -172,6 +172,38 @@ pub fn app(state: Arc<AppState>) -> Router {
             axum::routing::patch(handlers::comments::update).delete(handlers::comments::remove),
         )
         .route("/api/activity", get(handlers::activity))
+        .route(
+            "/api/workspaces",
+            get(handlers::workspaces::list).post(handlers::workspaces::create),
+        )
+        .route(
+            "/api/workspaces/{id}",
+            axum::routing::patch(handlers::workspaces::update).delete(handlers::workspaces::remove),
+        )
+        .route(
+            "/api/workspaces/{id}/members",
+            get(handlers::workspaces::members).post(handlers::workspaces::add_member_endpoint),
+        )
+        .route(
+            "/api/workspaces/{id}/members/{user_id}",
+            axum::routing::delete(handlers::workspaces::remove_member_endpoint),
+        )
+        .route("/api/search", get(handlers::search::search))
+        .route(
+            "/api/projects/{id}/health",
+            get(handlers::health_reports::project_health),
+        )
+        .route(
+            "/api/projects/{id}/health.csv",
+            get(handlers::health_reports::project_health_csv),
+        )
+        .route(
+            "/api/dashboard/layout",
+            get(handlers::layouts::get).put(handlers::layouts::put),
+        )
+        .route("/api/tasks/bulk", post(handlers::bulk::bulk_update))
+        .route("/api/gallery", get(handlers::attachments::gallery))
+        .route("/api/openapi.json", get(openapi_spec))
         .layer(RequestBodyLimitLayer::new(25 * 1024 * 1024))
         .layer(axum::extract::DefaultBodyLimit::max(25 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(
@@ -181,6 +213,15 @@ pub fn app(state: Arc<AppState>) -> Router {
         .layer(cors_layer())
         .with_state(state)
         .fallback(static_or_not_found)
+}
+
+/// Serves the static OpenAPI description of the REST API. The document is
+/// maintained in `docs/openapi.json` inside the binary via include_str.
+async fn openapi_spec() -> impl axum::response::IntoResponse {
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        include_str!("../openapi.json"),
+    )
 }
 
 fn cors_layer() -> CorsLayer {
@@ -311,6 +352,7 @@ pub async fn serve_http() {
     let listener = tokio::net::TcpListener::bind(&address)
         .await
         .expect("bind HTTP listener");
+    crate::escalation::spawn_escalation_loop(pool.clone());
     let state = Arc::new(AppState::new(pool, data_dir.clone()));
 
     println!();

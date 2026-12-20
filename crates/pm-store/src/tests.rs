@@ -101,6 +101,7 @@ fn empty_project_update() -> UpdateProjectRequest {
         color: None,
         start_date: None,
         due_date: None,
+        workflow_rules: None,
     }
 }
 
@@ -137,9 +138,14 @@ fn empty_task_update() -> UpdateTaskRequest {
 }
 
 fn fixture(conn: &Connection) -> (pm_core::Member, pm_core::Project) {
-    let member = members::create_member(conn, &member_request("Ada Lovelace")).expect("member");
-    let project = projects::create_project(conn, &project_request("core", Some(member.id.clone())))
-        .expect("project");
+    let member = members::create_member(conn, "ws-default", &member_request("Ada Lovelace"))
+        .expect("member");
+    let project = projects::create_project(
+        conn,
+        "ws-default",
+        &project_request("core", Some(member.id.clone())),
+    )
+    .expect("project");
     (member, project)
 }
 
@@ -165,13 +171,13 @@ fn member_crud_validation_and_defaults_are_enforced() {
         ..member_request("Ignored")
     };
     assert!(matches!(
-        members::create_member(&conn, &invalid),
+        members::create_member(&conn, "ws-default", &invalid),
         Err(AppError::BadRequest(_))
     ));
 
     let mut request = member_request("  Ada Lovelace  ");
     request.weekly_capacity = 0.0;
-    let member = members::create_member(&conn, &request).expect("create member");
+    let member = members::create_member(&conn, "ws-default", &request).expect("create member");
     assert_eq!(member.name, "Ada Lovelace");
     assert_eq!(member.weekly_capacity, 40.0);
     assert_eq!(
@@ -186,7 +192,12 @@ fn member_crud_validation_and_defaults_are_enforced() {
             .expect("missing")
             .is_none()
     );
-    assert_eq!(members::list_members(&conn).expect("list").len(), 1);
+    assert_eq!(
+        members::list_members(&conn, "ws-default")
+            .expect("list")
+            .len(),
+        1
+    );
 
     let update = UpdateMemberRequest {
         name: Some("  Grace Hopper  ".into()),
@@ -233,11 +244,11 @@ fn project_crud_validation_updates_and_conflicts_work() {
         ..project_request("bad", None)
     };
     assert!(matches!(
-        projects::create_project(&conn, &invalid),
+        projects::create_project(&conn, "ws-default", &invalid),
         Err(AppError::BadRequest(_))
     ));
     assert!(matches!(
-        projects::create_project(&conn, &project_request("core", None)),
+        projects::create_project(&conn, "ws-default", &project_request("core", None)),
         Err(AppError::Conflict(_))
     ));
 
@@ -253,7 +264,12 @@ fn project_crud_validation_updates_and_conflicts_work() {
             .expect("missing")
             .is_none()
     );
-    assert_eq!(projects::list_projects(&conn).expect("list").len(), 1);
+    assert_eq!(
+        projects::list_projects(&conn, "ws-default")
+            .expect("list")
+            .len(),
+        1
+    );
 
     let update = UpdateProjectRequest {
         key: Some(" platform ".into()),
@@ -264,6 +280,7 @@ fn project_crud_validation_updates_and_conflicts_work() {
         color: Some("#123456".into()),
         start_date: Some(None),
         due_date: Some(Some("2027-02-01".into())),
+        workflow_rules: None,
     };
     let updated = projects::update_project(&conn, &project.id, &update)
         .expect("update")
@@ -300,7 +317,8 @@ fn project_crud_validation_updates_and_conflicts_work() {
 fn sprint_and_label_crud_cover_taxonomy_queries() {
     let conn = connection();
     let (_member, project) = fixture(&conn);
-    let other = projects::create_project(&conn, &project_request("ops", None)).expect("other");
+    let other = projects::create_project(&conn, "ws-default", &project_request("ops", None))
+        .expect("other");
 
     let invalid_sprint = CreateSprintRequest {
         name: " ".into(),
@@ -370,16 +388,22 @@ fn sprint_and_label_crud_cover_taxonomy_queries() {
         ..label_request("Ignored")
     };
     assert!(matches!(
-        taxonomy::create_label(&conn, &invalid_label),
+        taxonomy::create_label(&conn, "ws-default", &invalid_label),
         Err(AppError::BadRequest(_))
     ));
-    let label = taxonomy::create_label(&conn, &label_request(" Backend ")).expect("label");
+    let label =
+        taxonomy::create_label(&conn, "ws-default", &label_request(" Backend ")).expect("label");
     assert_eq!(label.name, "Backend");
     assert!(matches!(
-        taxonomy::create_label(&conn, &label_request("Backend")),
+        taxonomy::create_label(&conn, "ws-default", &label_request("Backend")),
         Err(AppError::Conflict(_))
     ));
-    assert_eq!(taxonomy::list_labels(&conn).expect("labels").len(), 1);
+    assert_eq!(
+        taxonomy::list_labels(&conn, "ws-default")
+            .expect("labels")
+            .len(),
+        1
+    );
     let updated_label = taxonomy::update_label(
         &conn,
         &label.id,
@@ -414,7 +438,8 @@ fn task_lifecycle_filters_labels_moves_and_completion_work() {
     let (member, project) = fixture(&conn);
     let sprint =
         taxonomy::create_sprint(&conn, &sprint_request(&project.id, "Sprint 1")).expect("sprint");
-    let label = taxonomy::create_label(&conn, &label_request("Backend")).expect("label");
+    let label =
+        taxonomy::create_label(&conn, "ws-default", &label_request("Backend")).expect("label");
 
     let invalid = CreateTaskRequest {
         title: " ".into(),
@@ -464,18 +489,23 @@ fn task_lifecycle_filters_labels_moves_and_completion_work() {
         assignee_id: None,
         sprint_id: None,
         search: Some("second".into()),
+        cursor: None,
+        limit: None,
     };
-    let filtered = tasks::list_tasks(&conn, &query).expect("filtered tasks");
+    let filtered = tasks::list_tasks(&conn, "ws-default", &query).expect("filtered tasks");
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].id, second.id);
     let by_assignee = tasks::list_tasks(
         &conn,
+        "ws-default",
         &TaskListQuery {
             project_id: None,
             status: None,
             assignee_id: Some(member.id.clone()),
             sprint_id: Some(sprint.id.clone()),
             search: None,
+            cursor: None,
+            limit: None,
         },
     )
     .expect("assignee tasks");
@@ -622,6 +652,7 @@ fn activity_records_filters_orders_and_clamps_limits() {
 
     let all = activity::list_activity(
         &conn,
+        "ws-default",
         &ActivityQuery {
             project_id: None,
             limit: None,
@@ -633,6 +664,7 @@ fn activity_records_filters_orders_and_clamps_limits() {
 
     let filtered = activity::list_activity(
         &conn,
+        "ws-default",
         &ActivityQuery {
             project_id: Some(project.id.clone()),
             limit: Some(2),
@@ -654,6 +686,7 @@ fn activity_records_filters_orders_and_clamps_limits() {
 
     let clamped = activity::list_activity(
         &conn,
+        "ws-default",
         &ActivityQuery {
             project_id: None,
             limit: Some(999),
@@ -669,7 +702,7 @@ fn dashboard_and_export_summarize_seeded_workspace() {
     assert!(seed::seed_if_empty(&conn).expect("seed"));
     assert!(!seed::seed_if_empty(&conn).expect("second seed"));
 
-    let dashboard = dashboard::dashboard(&conn).expect("dashboard");
+    let dashboard = dashboard::dashboard(&conn, "ws-default").expect("dashboard");
     assert_eq!(dashboard.project_count, 3);
     assert!(dashboard.active_project_count >= 1);
     assert!(dashboard.task_count > 0);
@@ -691,7 +724,7 @@ fn dashboard_and_export_summarize_seeded_workspace() {
             .any(|workload| workload.assigned_count > 0)
     );
 
-    let export = export::export_workspace(&conn).expect("export");
+    let export = export::export_workspace(&conn, "ws-default").expect("export");
     assert!(!export.exported_at.is_empty());
     assert_eq!(export.projects.len(), 3);
     assert_eq!(export.members.len(), dashboard.workload.len());
@@ -708,8 +741,8 @@ fn dashboard_and_export_summarize_seeded_workspace() {
 fn store_error_mapping_distinguishes_conflicts_references_and_internal_errors() {
     let conn = connection();
     let (_member, project) = fixture(&conn);
-    let duplicate =
-        projects::create_project(&conn, &project_request("core", None)).expect_err("duplicate key");
+    let duplicate = projects::create_project(&conn, "ws-default", &project_request("core", None))
+        .expect_err("duplicate key");
     assert!(matches!(duplicate, AppError::Conflict(_)));
 
     let bad_reference = tasks::create_task(&conn, &task_request("missing-project", "Bad"))
@@ -899,7 +932,7 @@ fn attachment_metadata_crud_validation_and_export_work() {
         Err(AppError::Conflict(_))
     ));
 
-    let export = export::export_workspace(&conn).expect("export");
+    let export = export::export_workspace(&conn, "ws-default").expect("export");
     assert_eq!(export.attachments.len(), 1);
     assert!(export.users.is_empty());
 
@@ -968,7 +1001,8 @@ fn watchers_notifications_and_mentions_work() {
     assert!(!watchers::unwatch(&conn, &task.id, &member.id).expect("unwatch missing"));
 
     let mentioned =
-        watchers::mentioned_member_ids(&conn, "ping @Ada Lovelace thanks").expect("mention");
+        watchers::mentioned_member_ids(&conn, "ws-default", "ping @Ada Lovelace thanks")
+            .expect("mention");
     assert!(mentioned.contains(&member.id));
 
     let notification =
@@ -1359,26 +1393,26 @@ fn importers_parse_csv_github_and_jira() {
 fn import_restores_export_roundtrip_and_rejects_conflicts() {
     let conn = connection();
     seed::seed_if_empty(&conn).expect("seed");
-    let exported = export::export_workspace(&conn).expect("export");
+    let exported = export::export_workspace(&conn, "ws-default").expect("export");
     assert_eq!(exported.schema_version, import::SUPPORTED_SCHEMA_VERSION);
 
     let fresh = connection();
-    import::import_workspace(&fresh, &exported).expect("import");
-    let roundtrip = export::export_workspace(&fresh).expect("roundtrip export");
+    import::import_workspace(&fresh, "ws-default", &exported).expect("import");
+    let roundtrip = export::export_workspace(&fresh, "ws-default").expect("roundtrip export");
     assert_eq!(roundtrip.projects.len(), exported.projects.len());
     assert_eq!(roundtrip.tasks.len(), exported.tasks.len());
     assert_eq!(roundtrip.comments.len(), exported.comments.len());
 
     assert!(matches!(
-        import::import_workspace(&fresh, &exported),
+        import::import_workspace(&fresh, "ws-default", &exported),
         Err(AppError::Conflict(_))
     ));
 
-    let mut future = export::export_workspace(&conn).expect("export again");
+    let mut future = export::export_workspace(&conn, "ws-default").expect("export again");
     future.schema_version = 99;
     let empty = connection();
     assert!(matches!(
-        import::import_workspace(&empty, &future),
+        import::import_workspace(&empty, "ws-default", &future),
         Err(AppError::BadRequest(_))
     ));
 }
@@ -1431,11 +1465,301 @@ fn comment_edit_records_updated_timestamp() {
 fn dashboard_includes_velocity_burndown_and_cycle_time() {
     let conn = connection();
     seed::seed_if_empty(&conn).expect("seed");
-    let dash = dashboard::dashboard(&conn).expect("dashboard");
+    let dash = dashboard::dashboard(&conn, "ws-default").expect("dashboard");
     assert!(
         !dash.velocity.is_empty(),
         "seeded completed sprint work expected"
     );
     assert_eq!(dash.burndown.len(), 30);
     assert!(dash.avg_cycle_days >= 0.0);
+}
+
+#[test]
+fn workspaces_crud_membership_and_defaults() {
+    use crate::workspaces;
+    use pm_core::CreateWorkspaceRequest;
+
+    let conn = connection();
+    let user = auth::create_user(
+        &conn,
+        "WS Admin",
+        "ws@example.com",
+        &bcrypt_hash(),
+        "admin",
+        None,
+    )
+    .expect("user");
+
+    // No memberships yet → no default workspace
+    assert!(
+        workspaces::default_workspace_for(&conn, &user.id)
+            .expect("default query")
+            .is_none()
+    );
+
+    let created = workspaces::create_workspace(
+        &conn,
+        &CreateWorkspaceRequest {
+            name: "Platform Team".into(),
+            slug: String::new(),
+        },
+    )
+    .expect("create workspace");
+    assert_eq!(created.slug, "platform-team");
+    assert!(
+        workspaces::get_workspace(&conn, &created.id)
+            .expect("get")
+            .is_some()
+    );
+    assert!(
+        workspaces::get_workspace(&conn, "missing")
+            .expect("get missing")
+            .is_none()
+    );
+
+    // Validation rejects blank names
+    assert!(
+        workspaces::create_workspace(
+            &conn,
+            &CreateWorkspaceRequest {
+                name: "  ".into(),
+                slug: String::new()
+            },
+        )
+        .is_err()
+    );
+
+    // Explicit slug is sanitized
+    let custom = workspaces::create_workspace(
+        &conn,
+        &CreateWorkspaceRequest {
+            name: "Custom".into(),
+            slug: "My Slug!".into(),
+        },
+    )
+    .expect("custom");
+    assert_eq!(custom.slug, "my-slug-");
+
+    // Membership lifecycle
+    workspaces::add_member(&conn, &created.id, &user.id, "admin").expect("add member");
+    assert_eq!(
+        workspaces::membership(&conn, &created.id, &user.id).expect("membership"),
+        Some("admin".to_string())
+    );
+    assert!(
+        workspaces::membership(&conn, &created.id, "nobody")
+            .expect("non-member")
+            .is_none()
+    );
+
+    let default = workspaces::default_workspace_for(&conn, &user.id)
+        .expect("default")
+        .expect("has default");
+    assert_eq!(default.id, created.id);
+
+    let listed = workspaces::list_user_workspaces(&conn, &user.id).expect("list");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name, "Platform Team");
+
+    let memberships = workspaces::list_memberships(&conn, &created.id).expect("memberships");
+    assert_eq!(memberships.len(), 1);
+    assert_eq!(memberships[0].user_id, user.id);
+
+    // Rename
+    let renamed = workspaces::rename_workspace(&conn, &created.id, "Renamed Space")
+        .expect("rename")
+        .expect("found");
+    assert_eq!(renamed.name, "Renamed Space");
+    assert!(
+        workspaces::rename_workspace(&conn, "missing", "X")
+            .expect("rename missing")
+            .is_none()
+    );
+
+    // Remove member then delete workspace
+    assert!(workspaces::remove_member(&conn, &created.id, &user.id).expect("remove"));
+    assert!(!workspaces::remove_member(&conn, &created.id, &user.id).expect("remove again"));
+    assert!(workspaces::delete_workspace(&conn, &created.id).expect("delete"));
+    assert!(!workspaces::delete_workspace(&conn, &created.id).expect("delete again"));
+}
+
+#[test]
+fn search_indexes_and_ranks_tasks_projects_and_comments() {
+    use crate::search;
+
+    let conn = connection();
+    let member =
+        members::create_member(&conn, "ws-default", &member_request("Ada")).expect("member");
+    let project = projects::create_project(
+        &conn,
+        "ws-default",
+        &project_request("srch", Some(member.id.clone())),
+    )
+    .expect("project");
+    let task = tasks::create_task(
+        &conn,
+        &CreateTaskRequest {
+            title: "Implement dark mode".into(),
+            description: "Support system theme switching".into(),
+            ..task_request(&project.id, "unused")
+        },
+    )
+    .expect("task");
+
+    // Task hit by title
+    let results = search::search(&conn, "ws-default", "dark mode", None, 10).expect("search");
+    assert!(results.iter().any(|hit| hit.entity_id == task.id));
+
+    // Task hit by description
+    let results = search::search(&conn, "ws-default", "switching", None, 10).expect("search");
+    assert!(results.iter().any(|hit| hit.entity_id == task.id));
+
+    // Project hit
+    let results = search::search(&conn, "ws-default", "srch Project", None, 10).expect("search");
+    assert!(results.iter().any(|hit| hit.entity_type == "project"));
+
+    // Comment hit after indexing
+    tasks::create_comment(
+        &conn,
+        &task.id,
+        &CreateCommentRequest {
+            body: "Remember the contrast ratios".into(),
+            author_id: Some(member.id.clone()),
+        },
+    )
+    .expect("comment");
+    let results = search::search(&conn, "ws-default", "contrast", None, 10).expect("search");
+    assert!(results.iter().any(|hit| hit.entity_type == "comment"));
+
+    // No-match and empty queries are fine
+    assert!(
+        search::search(&conn, "ws-default", "zzzzqqqq", None, 10)
+            .expect("empty")
+            .is_empty()
+    );
+    assert!(
+        search::search(&conn, "ws-default", "", None, 10)
+            .expect("blank")
+            .is_empty()
+    );
+
+    // Special characters don't crash the FTS query parser
+    assert!(search::search(&conn, "ws-default", "dark\" OR (mode", None, 10).is_ok());
+
+    // Project filter narrows results
+    let other = projects::create_project(&conn, "ws-default", &project_request("othr", None))
+        .expect("other");
+    let filtered =
+        search::search(&conn, "ws-default", "dark mode", Some(&other.id), 10).expect("filtered");
+    assert!(filtered.is_empty());
+}
+
+#[test]
+fn health_reports_metrics_trend_and_csv() {
+    use crate::health;
+
+    let conn = connection();
+    let project = projects::create_project(&conn, "ws-default", &project_request("hlth", None))
+        .expect("project");
+    let open_task =
+        tasks::create_task(&conn, &task_request(&project.id, "Open")).expect("open task");
+
+    // One done task with points
+    let done = tasks::create_task(
+        &conn,
+        &CreateTaskRequest {
+            title: "Finished".into(),
+            ..task_request(&project.id, "unused")
+        },
+    )
+    .expect("done task");
+    tasks::update_task(
+        &conn,
+        &done.id,
+        &UpdateTaskRequest {
+            status: Some("done".into()),
+            ..empty_task_update()
+        },
+    )
+    .expect("complete");
+
+    // One overdue task
+    tasks::update_task(
+        &conn,
+        &open_task.id,
+        &UpdateTaskRequest {
+            due_date: Some(Some("2020-01-01".into())),
+            ..empty_task_update()
+        },
+    )
+    .expect("overdue");
+
+    let report = health::project_health(&conn, &project.id)
+        .expect("health")
+        .expect("found");
+    assert_eq!(report.task_count, 2);
+    assert_eq!(report.done_count, 1);
+    assert_eq!(report.overdue_count, 1);
+    assert!(report.progress > 0.0 && report.progress < 1.0);
+    assert!(!report.generated_at.is_empty());
+
+    let csv = health::health_csv(&report);
+    assert!(csv.contains("task_count"));
+    assert!(csv.contains('2'));
+
+    // Missing project returns None
+    assert!(
+        health::project_health(&conn, "missing")
+            .expect("missing health")
+            .is_none()
+    );
+}
+
+#[test]
+fn layouts_round_trip_per_user_and_workspace() {
+    use crate::layouts;
+
+    let conn = connection();
+    let user = auth::create_user(
+        &conn,
+        "Layout User",
+        "layout@example.com",
+        &bcrypt_hash(),
+        "member",
+        None,
+    )
+    .expect("user");
+    // Absent layout → None
+    assert!(
+        layouts::get_layout(&conn, &user.id, "ws-default")
+            .expect("get empty")
+            .is_none()
+    );
+
+    let layout = serde_json::json!({ "widgets": { "metrics": false } });
+    let saved = layouts::put_layout(&conn, &user.id, "ws-default", &layout).expect("put");
+    assert_eq!(saved.user_id, user.id);
+
+    let loaded = layouts::get_layout(&conn, &user.id, "ws-default")
+        .expect("get")
+        .expect("stored");
+    assert_eq!(
+        loaded.layout["widgets"]["metrics"],
+        serde_json::json!(false)
+    );
+
+    // Update overwrites
+    let updated = serde_json::json!({ "widgets": { "metrics": true, "charts": false } });
+    layouts::put_layout(&conn, &user.id, "ws-default", &updated).expect("update");
+    let loaded = layouts::get_layout(&conn, &user.id, "ws-default")
+        .expect("re-get")
+        .expect("stored");
+    assert_eq!(loaded.layout["widgets"]["charts"], serde_json::json!(false));
+
+    // Different workspace is isolated
+    assert!(
+        layouts::get_layout(&conn, &user.id, "ws-other")
+            .expect("other ws")
+            .is_none()
+    );
 }

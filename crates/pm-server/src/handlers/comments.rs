@@ -31,6 +31,9 @@ pub async fn create(
     let conn = connection(&state).await?;
     let actor = comment_actor(&current, &request);
     let task = tasks::get_task(&conn, &task_id)?.ok_or_else(|| not_found("task"))?;
+    let workspace_id = pm_store::projects::get_project(&conn, &task.project_id)?
+        .map(|project| project.workspace_id)
+        .unwrap_or_else(|| "ws-default".into());
     let comment = tasks::create_comment(&conn, &task_id, &request)?;
     activity::record_activity(
         &conn,
@@ -41,8 +44,15 @@ pub async fn create(
         &format!("Commented on “{}”", task.title),
     )?;
     notify::auto_watch(&conn, &task.id, comment.author_id.as_deref());
-    notify::notify_mentions(&conn, &task.id, &task.title, &comment.body, actor)?;
-    let mentioned = pm_store::watchers::mentioned_member_ids(&conn, &comment.body)?;
+    notify::notify_mentions(
+        &conn,
+        &workspace_id,
+        &task.id,
+        &task.title,
+        &comment.body,
+        actor,
+    )?;
+    let mentioned = pm_store::watchers::mentioned_member_ids(&conn, &workspace_id, &comment.body)?;
     notify::notify_watchers(
         &conn,
         &task.id,

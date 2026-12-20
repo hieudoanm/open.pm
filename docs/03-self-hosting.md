@@ -81,6 +81,54 @@ The image contains only the release `pm` binary, exported static assets and CA
 certificates. SQLite state belongs in the `/data` volume. Set
 `PM_SEED_DEMO=false` before first boot for an empty production workspace.
 
+### Published images
+
+`.github/workflows/docker.yaml` builds multi-arch (`linux/amd64` and
+`linux/arm64`) images on every master push and version tag, publishing to
+`ghcr.io/<owner>/openpm` with `latest`, semver and commit-sha tags. Pull
+instead of building locally:
+
+```bash
+docker run -d --name openpm -p 8080:8080 -v openpm-data:/data \
+  ghcr.io/hieudoanm/openpm:latest
+```
+
+## Kubernetes
+
+Kustomize manifests live in `deploy/k8s/`:
+
+```bash
+kubectl apply -k deploy/k8s
+```
+
+The stack contains a namespace, single-replica deployment, ClusterIP service,
+5 Gi persistent volume claim, configuration and an example nginx ingress.
+Before applying, edit:
+
+- `deploy/k8s/ingress.yaml` — real hostname, TLS and your ingress class; remove
+  it from `kustomization.yaml` if you expose the service differently
+- `deploy/k8s/configmap.yaml` — `seed-demo` must be `"false"` for production
+- `deploy/k8s/deployment.yaml` — pin the image to a semver tag instead of
+  `latest` for controlled upgrades
+
+SQLite is embedded and single-writer, so the deployment is deliberately
+pinned to **one replica** with a `Recreate` strategy — do not scale it. For
+HA-style hosting put the volume on fast network storage and rely on the
+deployment's restart behavior rather than replication.
+
+OIDC single sign-on is wired through an optional `openpm-oidc` secret:
+
+```bash
+kubectl -n openpm create secret generic openpm-oidc \
+  --from-literal=issuer=https://idp.example.com \
+  --from-literal=client-id=openpm \
+  --from-literal=client-secret=...
+```
+
+Backups in Kubernetes are volume snapshots of the `openpm-data` PVC, or an
+occasional `kubectl exec` running `pm export` (see
+[Data and backups](#data-and-backups)).
+
 ## systemd service
 
 ```ini

@@ -50,18 +50,27 @@ pub fn record_activity(
     Ok(activity)
 }
 
-pub fn list_activity(conn: &Connection, query: &ActivityQuery) -> Result<Vec<Activity>> {
+pub fn list_activity(
+    conn: &Connection,
+    workspace_id: &str,
+    query: &ActivityQuery,
+) -> Result<Vec<Activity>> {
     let limit = query.limit.unwrap_or(100).clamp(1, 500);
     let mut statement = conn
         .prepare(
             "SELECT id, project_id, task_id, actor_id, action, message, created_at
              FROM activity
              WHERE (?1 IS NULL OR project_id = ?1)
+               AND (project_id IS NULL OR project_id IN
+                    (SELECT id FROM projects WHERE workspace_id = ?3))
              ORDER BY created_at DESC LIMIT ?2",
         )
         .map_err(|error| internal("prepare activity", error))?;
     let rows = statement
-        .query_map(params![query.project_id, limit], row_to_activity)
+        .query_map(
+            params![query.project_id, limit, workspace_id],
+            row_to_activity,
+        )
         .map_err(|error| internal("query activity", error))?;
     let mut activity = Vec::new();
     for row in rows {

@@ -6,6 +6,7 @@
 pub mod app;
 pub mod auth;
 pub mod handlers;
+pub mod oidc;
 pub mod state;
 
 pub use state::AppState;

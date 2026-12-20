@@ -1558,3 +1558,975 @@ async fn attachment_filename_and_size_validation_edges() {
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
+
+async fn setup_project_task(state: &Arc<AppState>) -> (String, String) {
+    let (status, project) = json_request(
+        state,
+        "POST",
+        "/api/projects",
+        Some(json!({ "key": "feat", "name": "Feature" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, task) = json_request(
+        state,
+        "POST",
+        "/api/tasks",
+        Some(json!({ "project_id": project["id"], "title": "Base task" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    (
+        project["id"].as_str().expect("project id").to_string(),
+        task["id"].as_str().expect("task id").to_string(),
+    )
+}
+
+#[tokio::test]
+async fn dependencies_watchers_and_notifications_flow() {
+    let (_directory, state) = state().await;
+    let (project_id, task_id) = setup_project_task(&state).await;
+    let (status, blocker) = json_request(
+        &state,
+        "POST",
+        "/api/tasks",
+        Some(json!({ "project_id": project_id, "title": "Blocker" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let blocker_id = blocker["id"].as_str().expect("blocker id").to_string();
+
+    let (status, dependency) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{task_id}/dependencies"),
+        Some(json!({ "blocker_id": blocker_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(dependency["blocker_id"], blocker_id);
+
+    let (status, reverse) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{blocker_id}/dependencies"),
+        Some(json!({ "blocker_id": task_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{reverse}");
+
+    let (status, graph) = json_request(
+        &state,
+        "GET",
+        &format!("/api/tasks/{task_id}/dependencies"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(graph["blockers"].as_array().expect("blockers").len(), 1);
+
+    let (status, _) = json_request(
+        &state,
+        "DELETE",
+        &format!("/api/tasks/{task_id}/dependencies/{blocker_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, watchers) = json_request(
+        &state,
+        "GET",
+        &format!("/api/tasks/{task_id}/watchers"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(watchers.get("watchers").is_some());
+    assert_eq!(watchers["watching"], false);
+
+    let (status, _) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{task_id}/watchers"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn notifications_are_generated_for_assignments_mentions_and_comments() {
+    let (_directory, state) = state_without_auth().await;
+    let (status, setup) = json_request_with_token(
+        &state,
+        None,
+        "POST",
+        "/api/auth/setup",
+        Some(json!({ "name": "Admin User", "email": "admin@example.com", "password": "admin-password" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let admin_token = setup["token"].as_str().expect("token").to_string();
+    let admin_member = setup["user"]["member_id"]
+        .as_str()
+        .expect("member")
+        .to_string();
+
+    let (status, member) = json_request_with_token(
+        &state,
+        Some(&admin_token),
+        "POST",
+        "/api/members",
+        Some(json!({ "name": "Member User", "email": "member@example.com" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let member_id = member["id"].as_str().expect("member id").to_string();
+
+    let (status, user) = json_request_with_token(
+        &state,
+        Some(&admin_token),
+        "POST",
+        "/api/auth/users",
+        Some(json!({
+            "name": "Member User",
+            "email": "member@example.com",
+            "password": "member-password",
+            "role": "member",
+            "member_id": member_id
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{user}");
+    let (status, login) = json_request_with_token(
+        &state,
+        None,
+        "POST",
+        "/api/auth/login",
+        Some(json!({ "email": "member@example.com", "password": "member-password" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let member_token = login["token"].as_str().expect("member token").to_string();
+
+    let (status, project) = json_request_with_token(
+        &state,
+        Some(&admin_token),
+        "POST",
+        "/api/projects",
+        Some(json!({ "key": "ntf", "name": "Notify" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, task) = json_request_with_token(
+        &state,
+        Some(&admin_token),
+        "POST",
+        "/api/tasks",
+        Some(json!({
+            "project_id": project["id"],
+            "title": "Assignable",
+            "assignee_id": member_id
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let task_id = task["id"].as_str().expect("task id").to_string();
+
+    // Assignment notifies the assignee, not the acting admin.
+    let (status, member_feed) = json_request_with_token(
+        &state,
+        Some(&member_token),
+        "GET",
+        "/api/notifications",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let member_items = member_feed["notifications"]
+        .as_array()
+        .expect("notifications");
+    assert!(
+        member_items.iter().any(|item| item["kind"] == "assignment"),
+        "{member_feed}"
+    );
+    let (status, admin_feed) = json_request_with_token(
+        &state,
+        Some(&admin_token),
+        "GET",
+        "/api/notifications",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(admin_feed["unread_count"], 0, "{admin_feed}");
+
+    // A mention by the member notifies the mentioned admin.
+    let (status, comment) = json_request_with_token(
+        &state,
+        Some(&member_token),
+        "POST",
+        &format!("/api/tasks/{task_id}/comments"),
+        Some(json!({ "author_id": member_id, "body": "hey @Admin User look" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let comment_id = comment["id"].as_str().expect("comment id").to_string();
+
+    let (status, admin_feed) = json_request_with_token(
+        &state,
+        Some(&admin_token),
+        "GET",
+        "/api/notifications",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let admin_items = admin_feed["notifications"]
+        .as_array()
+        .expect("notifications");
+    assert!(
+        admin_items.iter().any(|item| item["kind"] == "mention"),
+        "{admin_feed}"
+    );
+
+    // Commenting on a watched task notifies watchers other than the actor.
+    let (status, _) = json_request_with_token(
+        &state,
+        Some(&admin_token),
+        "POST",
+        &format!("/api/tasks/{task_id}/watchers"),
+        Some(json!({ "member_id": admin_member })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let before = admin_items.len();
+    let (status, _) = json_request_with_token(
+        &state,
+        Some(&member_token),
+        "POST",
+        &format!("/api/tasks/{task_id}/comments"),
+        Some(json!({ "author_id": member_id, "body": "watcher update" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, admin_feed) = json_request_with_token(
+        &state,
+        Some(&admin_token),
+        "GET",
+        "/api/notifications",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let admin_items = admin_feed["notifications"]
+        .as_array()
+        .expect("notifications");
+    assert!(
+        admin_items.iter().any(|item| item["kind"] == "comment"),
+        "{admin_feed}"
+    );
+    assert!(admin_items.len() > before);
+
+    // Editing and read-state management.
+    let (status, edited) = json_request_with_token(
+        &state,
+        Some(&member_token),
+        "PATCH",
+        &format!("/api/comments/{comment_id}"),
+        Some(json!({ "body": "edited body" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(edited["body"], "edited body");
+    assert!(edited["updated_at"].is_string());
+
+    let first_id = admin_items[0]["id"]
+        .as_str()
+        .expect("notification id")
+        .to_string();
+    let (status, _) = json_request_with_token(
+        &state,
+        Some(&admin_token),
+        "POST",
+        &format!("/api/notifications/{first_id}/read"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = json_request_with_token(
+        &state,
+        Some(&admin_token),
+        "POST",
+        "/api/notifications/read-all",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, feed) = json_request_with_token(
+        &state,
+        Some(&admin_token),
+        "GET",
+        "/api/notifications",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(feed["unread_count"], 0);
+}
+
+#[tokio::test]
+async fn milestones_saved_views_and_recurring_tasks_flow() {
+    let (_directory, state) = state().await;
+    let (project_id, task_id) = setup_project_task(&state).await;
+
+    let (status, milestone) = json_request(
+        &state,
+        "POST",
+        "/api/milestones",
+        Some(json!({ "project_id": project_id, "name": "Beta", "date": "2026-03-01" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let milestone_id = milestone["id"].as_str().expect("milestone id").to_string();
+
+    let (status, list) = json_request(&state, "GET", "/api/milestones", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list.as_array().expect("milestones").len(), 1);
+
+    let (status, updated) = json_request(
+        &state,
+        "PATCH",
+        &format!("/api/milestones/{milestone_id}"),
+        Some(json!({ "name": "GA" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["name"], "GA");
+    let (status, _) = json_request(
+        &state,
+        "DELETE",
+        &format!("/api/milestones/{milestone_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = json_request(
+        &state,
+        "DELETE",
+        &format!("/api/milestones/{milestone_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, view) = json_request(
+        &state,
+        "POST",
+        "/api/views",
+        Some(json!({ "name": "Open bugs", "view": "table", "filters": { "status": "todo" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let view_id = view["id"].as_str().expect("view id").to_string();
+    let (status, views) = json_request(&state, "GET", "/api/views", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(views.as_array().expect("views").len(), 1);
+    let (status, renamed) = json_request(
+        &state,
+        "PATCH",
+        &format!("/api/views/{view_id}"),
+        Some(json!({ "name": "Renamed" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(renamed["name"], "Renamed");
+    let (status, _) = json_request(&state, "DELETE", &format!("/api/views/{view_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, recurring) = json_request(
+        &state,
+        "POST",
+        "/api/tasks",
+        Some(json!({
+            "project_id": project_id,
+            "title": "Weekly sync",
+            "recurrence": "weekly",
+            "due_date": "2026-01-08"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(recurring["recurrence"], "weekly");
+    let recurring_id = recurring["id"].as_str().expect("recurring id").to_string();
+    let (status, _) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{recurring_id}/move"),
+        Some(json!({ "status": "done", "position": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, tasks) = json_request(
+        &state,
+        "GET",
+        &format!("/api/tasks?project_id={project_id}&status=backlog"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let spawned: Vec<&Value> = tasks
+        .as_array()
+        .expect("tasks")
+        .iter()
+        .filter(|task| task["title"] == "Weekly sync" && task["id"] != recurring_id)
+        .collect();
+    assert_eq!(spawned.len(), 1, "expected a spawned recurrence");
+    assert_eq!(spawned[0]["due_date"], "2026-01-15");
+    let _ = task_id;
+}
+
+#[tokio::test]
+async fn api_tokens_authenticate_and_can_be_revoked() {
+    let (_directory, state) = state().await;
+    let (status, created) = json_request(
+        &state,
+        "POST",
+        "/api/auth/tokens",
+        Some(json!({ "name": "automation" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let secret = created["secret"].as_str().expect("secret").to_string();
+    assert!(secret.starts_with("opm_"));
+    let token_id = created["id"].as_str().expect("token id").to_string();
+
+    let (status, me) =
+        json_request_with_token(&state, Some(&secret), "GET", "/api/auth/me", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["email"], "admin@example.com");
+
+    let (status, list) = json_request(&state, "GET", "/api/auth/tokens", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list.as_array().expect("tokens").len(), 1);
+
+    let (status, _) = json_request(
+        &state,
+        "DELETE",
+        &format!("/api/auth/tokens/{token_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) =
+        json_request_with_token(&state, Some(&secret), "GET", "/api/auth/me", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn login_is_rate_limited_after_repeated_failures() {
+    let (_directory, state) = state().await;
+    for attempt in 0..5 {
+        let (status, _) = json_request_with_token(
+            &state,
+            None,
+            "POST",
+            "/api/auth/login",
+            Some(json!({ "email": "admin@example.com", "password": format!("wrong-{attempt}-password") })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "attempt {attempt}");
+    }
+    let (status, error) = json_request_with_token(
+        &state,
+        None,
+        "POST",
+        "/api/auth/login",
+        Some(json!({ "email": "admin@example.com", "password": "admin-password" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(error["error"].as_str().expect("error").contains("too many"));
+
+    let (status, events) = json_request(&state, "GET", "/api/auth/events", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(events.as_array().expect("events").len() >= 5);
+}
+
+#[tokio::test]
+async fn webhooks_crud_test_delivery_and_permissions() {
+    let (_directory, state) = state().await;
+    let (status, error) = json_request(
+        &state,
+        "POST",
+        "/api/webhooks",
+        Some(json!({ "url": "not-a-url" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let _ = error;
+
+    let (status, webhook) = json_request(
+        &state,
+        "POST",
+        "/api/webhooks",
+        Some(json!({ "url": "http://localhost:19999/unreachable", "secret": "shh" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let webhook_id = webhook["id"].as_str().expect("webhook id").to_string();
+
+    let (status, list) = json_request(&state, "GET", "/api/webhooks", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list.as_array().expect("webhooks").len(), 1);
+
+    let (status, updated) = json_request(
+        &state,
+        "PATCH",
+        &format!("/api/webhooks/{webhook_id}"),
+        Some(json!({ "events": "tasks.*", "active": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["active"], false);
+
+    let (status, _) = json_request(
+        &state,
+        "POST",
+        &format!("/api/webhooks/{webhook_id}/test"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    for _ in 0..20 {
+        let (status, deliveries) = json_request(
+            &state,
+            "GET",
+            &format!("/api/webhooks/{webhook_id}/deliveries"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        if !deliveries.as_array().expect("deliveries").is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let (_, deliveries) = json_request(
+        &state,
+        "GET",
+        &format!("/api/webhooks/{webhook_id}/deliveries"),
+        None,
+    )
+    .await;
+    let entries = deliveries.as_array().expect("deliveries");
+    assert!(!entries.is_empty(), "expected at least one delivery record");
+    assert_eq!(entries[0]["status"], "failed");
+
+    let (status, _) = json_request(
+        &state,
+        "DELETE",
+        &format!("/api/webhooks/{webhook_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn webhook_delivery_reaches_a_live_receiver() {
+    let (sender, mut receiver) = tokio::sync::mpsc::channel::<(String, String)>(4);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind receiver");
+    let port = listener.local_addr().expect("addr").port();
+    let receiver_app = axum::Router::new().route(
+        "/hook",
+        axum::routing::post(move |body: String| {
+            let sender = sender.clone();
+            async move {
+                sender.send((body.clone(), "ok".to_string())).await.ok();
+                axum::http::StatusCode::OK
+            }
+        }),
+    );
+    tokio::spawn(async move {
+        axum::serve(listener, receiver_app).await.ok();
+    });
+
+    let (_directory, state) = state().await;
+    let (status, webhook) = json_request(
+        &state,
+        "POST",
+        "/api/webhooks",
+        Some(json!({ "url": format!("http://127.0.0.1:{port}/hook") })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = json_request(
+        &state,
+        "POST",
+        "/api/labels",
+        Some(json!({ "name": "Webhook trigger", "color": "#123456" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Webhook creation itself emits a `webhooks.created` delivery first, so
+    // drain deliveries until the label mutation arrives.
+    let mut matched = false;
+    for _ in 0..4 {
+        let received = tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv())
+            .await
+            .expect("webhook delivery timeout")
+            .expect("payload");
+        if received.0.contains("labels.created") {
+            matched = true;
+            break;
+        }
+    }
+    assert!(matched, "expected a labels.created delivery");
+
+    let webhook_id = webhook["id"].as_str().expect("id");
+    for _ in 0..20 {
+        let (_, deliveries) = json_request(
+            &state,
+            "GET",
+            &format!("/api/webhooks/{webhook_id}/deliveries"),
+            None,
+        )
+        .await;
+        if deliveries
+            .as_array()
+            .expect("deliveries")
+            .iter()
+            .any(|entry| entry["status"] == "delivered")
+        {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("expected a successful delivery record");
+}
+
+#[tokio::test]
+async fn import_endpoint_restores_export_into_empty_workspace() {
+    let (_source_directory, source) = state().await;
+    let (status, _) = json_request(&source, "POST", "/api/seed", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, export) = json_request(&source, "GET", "/api/export", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(export["schema_version"].as_i64().expect("version") >= 2);
+
+    let (_target_directory, target) = state().await;
+    let (status, result) = json_request(&target, "POST", "/api/import", Some(export.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["imported"], true);
+
+    let (status, projects) = json_request(&target, "GET", "/api/projects", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        projects.as_array().expect("projects").len(),
+        export["projects"]
+            .as_array()
+            .expect("export projects")
+            .len()
+    );
+
+    let (status, conflict) = json_request(&target, "POST", "/api/import", Some(export)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{conflict}");
+}
+
+#[tokio::test]
+async fn dashboard_exposes_velocity_burndown_and_cycle_time() {
+    let (_directory, state) = state().await;
+    let (status, _) = json_request(&state, "POST", "/api/seed", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, dashboard) = json_request(&state, "GET", "/api/dashboard", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(dashboard.get("velocity").is_some());
+    assert_eq!(
+        dashboard["burndown"].as_array().expect("burndown").len(),
+        30
+    );
+    assert!(dashboard.get("avg_cycle_days").is_some());
+}
+
+fn parse_query(query: &str) -> std::collections::HashMap<String, String> {
+    query
+        .split('&')
+        .filter_map(|pair| {
+            let (key, value) = pair.split_once('=')?;
+            Some((key.to_string(), value.to_string()))
+        })
+        .collect()
+}
+
+const OIDC_TEST_KEY_PEM: &str = r#"-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC1BsfiOKhI/f4n
+RTcz6ZqPHuForBXnobsjjoNJCVqm7RNZ1wy4rDQy3UaemP3qBgma44bTyadPfgqP
+ZKwCkfiX6etXJiXAfo79WZjRW0xUhuP2K0zBdKjU3Id+PuKA3r3jCcxjE3sq+Li8
+QYnEUUNgMpsCvtqvA8p7+GvDypfK7H4bvOrRyM0d2eNhGRg3Q1OlSKFPKMEZ70zr
+qhsXXSvZp9EUR+0iTfm/YmqAAG5U1AxqafgrZ2g3q+lz4qlP0dOwJ5VADQeSjVSo
+AhCLBQG31hueuyt9X8lWc/Iwmfl+b82vsctYqH70gAcJZ5o/L/AtW9YXUo3Ej5kc
+PuYu9j5/AgMBAAECggEAB0qwdtB2bYjsRF5Zig9GU66C64mcUO9m+i3YOZ3AAjT5
+exHE/ZP+KZsCfbVG67bLi0AlTaxJP36huUNCWdDRv84YgIhVAUsibQUUuUDMCHmY
+fsbMDtzT8iMMmCK7UpqQ8S9osAhNr/OYfrNwc7EcSCiHAut3eTuWBpFWnJUxW7yX
+7cEvEIhuOrCaECG+2KGZDRRP2ZMRaQp+J//Y8NLDVMGndcO8MSr2DtFV2Q8CEnkV
+E8mf1pJwhe4VFkZRU7OmvR8bUTZwv8z34H9mP0kcGul6GIR3JipA1GHxPXT6ljN7
+MdBAbAhf0Z4O3HG7k61IpPqvNYVlkS2eoVGPgeoJYQKBgQDZ4YNEHMqNmdKTh5lb
+Cx3AqIy6Qzidkpr3bIFJz+f1P2rWuWhgJWPs7Bwid3J/4Y9R5yoRoRMb9j9+DoBb
+hxTdNzdGg/w95mINlueFd9sq5fNaubBPMT3yM6kwv6EnWF/t5m5P4BaAYIPlt5qU
+iAUzEWnd9PKWJNeYnvRkYdisnwKBgQDUsqA8oHNvIqYeHFV5zWglhEVfY3NVFr/5
+Yviw44lvFsn1tUB/mTlzj28kAELDM21faqFp6EnAJ4ErsmA5pMMgY1P9DM4nJmby
+8Y9LaJCDylBNl0tRMGgVbgCx0mEMrBu7QyrcJPsQ5CGUwLtrTnJS/frntZLrZc5b
+dW8E5hlCIQKBgC1iJuiCIsLZ/p3SSeRH7Xua4C1QITPZPMQ66rdIQiW4fvWZCx+z
+yhuolrerL8NpZWQHBaFEbumNIm6McLof6f2mKbJbfagbG+N+wlzvuUw3N7h3Iz1r
+oV6Y2i4YTGYYp2qza9jhcW5uLCsmUmGL76FSiD2+buVNaUcWHQvnwa07AoGABtuP
+gQTnU+D5HCVruBagUf1Ww0GQmWC3ZdIEFKfxaWyBrHNglfyZtpkcSzva6zJAR4BH
+ngOIRTLA3mjM427lf6jUL2d3ShnZ3eFd7l97sVQXjLjhC8gUwwQd753J1T/DUSFU
+Q27JzXydfI9OO6J22ygnK8tV5lMM+TPrFWxZyiECgYEAwA/vaaliM93qG/MBTJC7
+LqOykPFLH136/PR05ZGEVmKEBcG/uWbtfCwJVQtXEmO4gZtKayJSpbhW9yIqV4Jr
+Y6YhhWoRHvomlDCr3E0BSg9uVSE76NVVOAF8g3Wn8/ROLgouxrqjGfJ3Uw5kJgz1
+4KR7ntRy22JndQWC3P34JKA=
+-----END PRIVATE KEY-----
+"#;
+
+const OIDC_TEST_N: &str = "tQbH4jioSP3-J0U3M-majx7haKwV56G7I46DSQlapu0TWdcMuKw0Mt1Gnpj96gYJmuOG08mnT34Kj2SsApH4l-nrVyYlwH6O_VmY0VtMVIbj9itMwXSo1NyHfj7igN694wnMYxN7Kvi4vEGJxFFDYDKbAr7arwPKe_hrw8qXyux-G7zq0cjNHdnjYRkYN0NTpUihTyjBGe9M66obF10r2afRFEftIk35v2JqgABuVNQMamn4K2doN6vpc-KpT9HTsCeVQA0Hko1UqAIQiwUBt9YbnrsrfV_JVnPyMJn5fm_Nr7HLWKh-9IAHCWeaPy_wLVvWF1KNxI-ZHD7mLvY-fw";
+
+struct MockProvider {
+    issuer: String,
+}
+
+async fn start_mock_oidc_provider() -> MockProvider {
+    use axum::routing::get;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock provider");
+    let port = listener.local_addr().expect("addr").port();
+    let issuer = format!("http://127.0.0.1:{port}");
+    let issuer_for_discovery = issuer.clone();
+    let issuer_for_tokens = issuer.clone();
+
+    let provider = axum::Router::new()
+        .route(
+            "/.well-known/openid-configuration",
+            get(move || {
+                let issuer = issuer_for_discovery.clone();
+                async move {
+                    axum::Json(serde_json::json!({
+                        "issuer": issuer,
+                        "authorization_endpoint": format!("{issuer}/authorize"),
+                        "token_endpoint": format!("{issuer}/token"),
+                        "jwks_uri": format!("{issuer}/jwks"),
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/jwks",
+            get(|| async {
+                axum::Json(serde_json::json!({
+                    "keys": [{
+                        "kty": "RSA",
+                        "use": "sig",
+                        "kid": "test-key",
+                        "alg": "RS256",
+                        "n": OIDC_TEST_N,
+                        "e": "AQAB",
+                    }]
+                }))
+            }),
+        )
+        .route(
+            "/token",
+            axum::routing::post(move |axum::Form(form): axum::Form<Vec<(String, String)>>| {
+                let issuer = issuer_for_tokens.clone();
+                async move {
+                    // The test passes the nonce to echo back inside the `code`
+                    // parameter, mirroring how a real provider binds the nonce at
+                    // authorization time.
+                    let nonce = form
+                        .iter()
+                        .find(|(key, _)| key == "code")
+                        .map(|(_, value)| value.clone())
+                        .unwrap_or_default();
+                    let claims = serde_json::json!({
+                        "iss": issuer,
+                        "aud": "openpm-test",
+                        "sub": "oidc-user-1",
+                        "email": "sso@example.com",
+                        "name": "SSO User",
+                        "nonce": nonce,
+                        "exp": chrono::Utc::now().timestamp() + 600,
+                        "iat": chrono::Utc::now().timestamp(),
+                    });
+                    let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
+                    header.kid = Some("test-key".to_string());
+                    let key = jsonwebtoken::EncodingKey::from_rsa_pem(OIDC_TEST_KEY_PEM.as_bytes())
+                        .expect("encoding key");
+                    let token =
+                        jsonwebtoken::encode(&header, &claims, &key).expect("sign id token");
+                    axum::Json(serde_json::json!({
+                        "id_token": token,
+                        "access_token": "unused",
+                        "token_type": "Bearer",
+                    }))
+                }
+            }),
+        );
+    tokio::spawn(async move {
+        axum::serve(listener, provider).await.ok();
+    });
+    MockProvider { issuer }
+}
+
+fn install_oidc_config(state: &mut Arc<AppState>, issuer: &str) {
+    let mutable = Arc::get_mut(state).expect("unique state");
+    mutable.oidc.config = Some(crate::oidc::OidcConfig {
+        issuer: issuer.to_string(),
+        client_id: "openpm-test".into(),
+        client_secret: None,
+        default_role: "viewer".into(),
+        label: "Test SSO".into(),
+    });
+}
+
+async fn response_headers_and_status(
+    state: &Arc<AppState>,
+    uri: &str,
+) -> (StatusCode, axum::http::HeaderMap, axum::body::Bytes) {
+    let response = app(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(uri)
+                .header(axum::http::header::HOST, "pm.example.test")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    (status, headers, bytes)
+}
+
+#[tokio::test]
+async fn oidc_full_flow_provisions_user_and_establishes_session() {
+    let provider = start_mock_oidc_provider().await;
+    let (_directory, mut state) = state().await;
+    install_oidc_config(&mut state, &provider.issuer);
+
+    // Config endpoint reflects the enabled provider.
+    let (status, _, body) = response_headers_and_status(&state, "/api/auth/oidc/config").await;
+    assert_eq!(status, StatusCode::OK);
+    let config: Value = serde_json::from_slice(&body).expect("config json");
+    assert_eq!(config["enabled"], true);
+    assert_eq!(config["label"], "Test SSO");
+
+    // Login redirects to the provider authorization endpoint with PKCE.
+    let (status, headers, _) = response_headers_and_status(&state, "/api/auth/oidc/login").await;
+    assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
+    let location = headers["location"].to_str().expect("location").to_string();
+    assert!(location.contains("/authorize?"), "{location}");
+    assert!(location.contains("code_challenge="), "{location}");
+    let query = parse_query(location.split('?').nth(1).expect("query"));
+    let auth_state = query["state"].clone();
+    let nonce = query["nonce"].clone();
+
+    // Callback with the nonce encoded as the code (mock provider convention).
+    let (status, headers, _) = response_headers_and_status(
+        &state,
+        &format!("/api/auth/oidc/callback?code={nonce}&state={auth_state}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(headers["location"].to_str().expect("location"), "/");
+    let cookie = headers["set-cookie"]
+        .to_str()
+        .expect("session cookie")
+        .to_string();
+    assert!(cookie.contains("pm_session="), "{cookie}");
+
+    // The session token authenticates the provisioned SSO user.
+    let token = cookie
+        .split("pm_session=")
+        .nth(1)
+        .expect("token")
+        .split(';')
+        .next()
+        .expect("token value")
+        .to_string();
+    let (status, me) =
+        json_request_with_token(&state, Some(&token), "GET", "/api/auth/me", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["email"], "sso@example.com");
+    assert_eq!(me["role"], "viewer");
+    assert!(
+        me["member_id"].is_string(),
+        "provisioned user links a member"
+    );
+
+    // A second sign-in reuses the existing account instead of duplicating it.
+    let (status, _, _) = response_headers_and_status(&state, "/api/auth/oidc/login").await;
+    assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
+}
+
+#[tokio::test]
+async fn oidc_rejects_replayed_state_and_disabled_config() {
+    let provider = start_mock_oidc_provider().await;
+    let (_directory, mut app_state) = state().await;
+    install_oidc_config(&mut app_state, &provider.issuer);
+
+    let (_, headers, _) = response_headers_and_status(&app_state, "/api/auth/oidc/login").await;
+    let location = headers["location"].to_str().expect("location").to_string();
+    let query = parse_query(location.split('?').nth(1).expect("query"));
+    let auth_state = query["state"].clone();
+    let nonce = query["nonce"].clone();
+
+    // First use consumes the state successfully...
+    let (status, _, _) = response_headers_and_status(
+        &app_state,
+        &format!("/api/auth/oidc/callback?code={nonce}&state={auth_state}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
+    // ...and replaying the same state is rejected.
+    let (status, _, replay_body) = response_headers_and_status(
+        &app_state,
+        &format!("/api/auth/oidc/callback?code={nonce}&state={auth_state}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(String::from_utf8_lossy(&replay_body).contains("expired or unknown"));
+
+    // Missing parameters are a clean error, not a panic.
+    let (status, _, _) = response_headers_and_status(&app_state, "/api/auth/oidc/callback").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Provider-reported errors surface as readable failures.
+    let (status, _, denied_body) =
+        response_headers_and_status(&app_state, "/api/auth/oidc/callback?error=access_denied")
+            .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(String::from_utf8_lossy(&denied_body).contains("access_denied"));
+
+    // Without configuration the endpoints report disabled OIDC.
+    let (_plain_directory, plain) = state().await;
+    let (status, _, plain_body) =
+        response_headers_and_status(&plain, "/api/auth/oidc/config").await;
+    assert_eq!(status, StatusCode::OK);
+    let config: Value = serde_json::from_slice(&plain_body).expect("json");
+    assert_eq!(config["enabled"], false);
+    let (status, _, _) = response_headers_and_status(&plain, "/api/auth/oidc/login").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

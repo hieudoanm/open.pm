@@ -6,10 +6,14 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Json;
 use bcrypt::{DEFAULT_COST, hash, verify};
 use pm_core::{
-    AppError, AuthStatus, ChangePasswordRequest, CreateMemberRequest, CreateUserRequest,
-    LoginRequest, LoginResponse, Result, SetupRequest, UpdateUserRequest, User,
+    ApiToken, AppError, AuthStatus, ChangePasswordRequest, CreateApiTokenRequest,
+    CreateMemberRequest, CreateUserRequest, LoginRequest, LoginResponse, Result, SetupRequest,
+    UpdateUserRequest, User,
 };
-use pm_store::{auth as auth_store, members};
+use pm_store::{auth as auth_store, members, tokens};
+
+const LOGIN_WINDOW_MINUTES: i64 = 15;
+const LOGIN_MAX_FAILURES: i64 = 5;
 
 use super::{connection, not_found};
 use crate::auth::{CurrentUser, SESSION_COOKIE, bearer_or_cookie_token};
@@ -110,12 +114,23 @@ pub async fn login(
     Json(request): Json<LoginRequest>,
 ) -> Result<(HeaderMap, Json<LoginResponse>)> {
     let conn = connection(&state).await?;
+    let email = request.email.trim().to_lowercase();
+    if auth_store::recent_login_failures(&conn, &email, LOGIN_WINDOW_MINUTES)? >= LOGIN_MAX_FAILURES
+    {
+        auth_store::record_auth_event(&conn, &email, "login.throttled", "rate limited")?;
+        return Err(AppError::TooManyRequests(
+            "too many failed sign-in attempts; try again later".into(),
+        ));
+    }
     let Some(stored) = auth_store::find_stored_user_by_email(&conn, &request.email)? else {
+        auth_store::record_auth_event(&conn, &email, "login.failed", "unknown email")?;
         return Err(AppError::Unauthorized("invalid credentials".into()));
     };
     if !verify(&request.password, &stored.password_hash).unwrap_or(false) {
+        auth_store::record_auth_event(&conn, &email, "login.failed", "wrong password")?;
         return Err(AppError::Unauthorized("invalid credentials".into()));
     }
+    auth_store::record_auth_event(&conn, &email, "login.success", "")?;
     login_response(&conn, stored.user)
 }
 
@@ -238,4 +253,50 @@ pub async fn change_password(
     auth_store::save_user(&conn, &stored)?;
     auth_store::delete_sessions_for_user(&conn, &current.0.id)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn list_tokens(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<CurrentUser>,
+) -> Result<Json<Vec<ApiToken>>> {
+    let conn = connection(&state).await?;
+    Ok(Json(tokens::list_tokens(&conn, &current.0.id)?))
+}
+
+pub async fn create_token(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<CurrentUser>,
+    Json(request): Json<CreateApiTokenRequest>,
+) -> Result<Json<serde_json::Value>> {
+    let conn = connection(&state).await?;
+    let created = tokens::create_token(&conn, &current.0.id, &request.name)?;
+    Ok(Json(serde_json::json!({
+        "id": created.token.id,
+        "user_id": created.token.user_id,
+        "name": created.token.name,
+        "token_prefix": created.token.token_prefix,
+        "created_at": created.token.created_at,
+        "last_used_at": created.token.last_used_at,
+        "revoked_at": created.token.revoked_at,
+        "secret": created.secret,
+    })))
+}
+
+pub async fn revoke_token(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<CurrentUser>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<StatusCode> {
+    let conn = connection(&state).await?;
+    if !tokens::revoke_token(&conn, &id, &current.0.id)? {
+        return Err(not_found("token"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn auth_events(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::Value>> {
+    let conn = connection(&state).await?;
+    Ok(Json(serde_json::json!(auth_store::list_auth_events(
+        &conn, 100
+    )?)))
 }

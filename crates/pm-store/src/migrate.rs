@@ -137,8 +137,127 @@ pub fn migrate_db(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_activity_created ON activity(created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
         CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
-        CREATE INDEX IF NOT EXISTS idx_attachments_task ON attachments(task_id);",
+        CREATE INDEX IF NOT EXISTS idx_attachments_task ON attachments(task_id);
+
+        CREATE TABLE IF NOT EXISTS task_dependencies (
+            blocker_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            blocked_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (blocker_id, blocked_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS task_watchers (
+            task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            member_id  TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (task_id, member_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS notifications (
+            id         TEXT PRIMARY KEY,
+            member_id  TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            task_id    TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+            kind       TEXT NOT NULL,
+            message    TEXT NOT NULL,
+            read_at    TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS saved_views (
+            id         TEXT PRIMARY KEY,
+            user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            name       TEXT NOT NULL,
+            view       TEXT NOT NULL,
+            filters    TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS milestones (
+            id         TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            name       TEXT NOT NULL,
+            date       TEXT NOT NULL,
+            color      TEXT NOT NULL DEFAULT '#f59e0b',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS api_tokens (
+            id           TEXT PRIMARY KEY,
+            user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            name         TEXT NOT NULL,
+            token_prefix TEXT NOT NULL,
+            token_hash   TEXT NOT NULL,
+            created_at   TEXT NOT NULL,
+            last_used_at TEXT,
+            revoked_at   TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS webhooks (
+            id         TEXT PRIMARY KEY,
+            url        TEXT NOT NULL,
+            secret     TEXT NOT NULL DEFAULT '',
+            events     TEXT NOT NULL DEFAULT '*',
+            active     INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS webhook_deliveries (
+            id          TEXT PRIMARY KEY,
+            webhook_id  TEXT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
+            event       TEXT NOT NULL,
+            status      TEXT NOT NULL,
+            detail      TEXT NOT NULL DEFAULT '',
+            created_at  TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS auth_events (
+            id         TEXT PRIMARY KEY,
+            email      TEXT NOT NULL,
+            kind       TEXT NOT NULL,
+            detail     TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_dependencies_blocked ON task_dependencies(blocked_id);
+        CREATE INDEX IF NOT EXISTS idx_notifications_member ON notifications(member_id, read_at);
+        CREATE INDEX IF NOT EXISTS idx_saved_views_user ON saved_views(user_id);
+        CREATE INDEX IF NOT EXISTS idx_milestones_project ON milestones(project_id);
+        CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
+        CREATE INDEX IF NOT EXISTS idx_auth_events_email ON auth_events(email, created_at);",
     )
     .map_err(|error| AppError::Internal(format!("migrate: {error}")))?;
+
+    add_column_if_missing(conn, "tasks", "recurrence", "TEXT NOT NULL DEFAULT 'none'")?;
+    add_column_if_missing(conn, "tasks", "recurrence_of", "TEXT")?;
+    add_column_if_missing(conn, "comments", "updated_at", "TEXT")?;
+    Ok(())
+}
+
+/// SQLite has no `ADD COLUMN IF NOT EXISTS`; inspect the table metadata first
+/// so upgrades remain idempotent for existing self-hosted data directories.
+fn add_column_if_missing(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    definition: &str,
+) -> Result<()> {
+    let mut statement = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|error| AppError::Internal(format!("inspect {table}: {error}")))?;
+    let columns = statement
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|error| AppError::Internal(format!("inspect {table}: {error}")))?
+        .collect::<std::result::Result<Vec<String>, _>>()
+        .map_err(|error| AppError::Internal(format!("inspect {table}: {error}")))?;
+    if columns.iter().any(|name| name == column) {
+        return Ok(());
+    }
+    conn.execute_batch(&format!(
+        "ALTER TABLE {table} ADD COLUMN {column} {definition}"
+    ))
+    .map_err(|error| AppError::Internal(format!("migrate {table}.{column}: {error}")))?;
     Ok(())
 }

@@ -242,6 +242,10 @@ describe('workspace view components', () => {
       <RoadmapView
         projects={projects}
         tasks={tasks}
+        milestones={[]}
+        onNewMilestone={vi.fn()}
+        onEditMilestone={vi.fn()}
+        onDeleteMilestone={vi.fn()}
         sprints={[
           sprint,
           { ...sprint, id: 's2', status: 'planned' },
@@ -255,7 +259,7 @@ describe('workspace view components', () => {
     );
 
     fireEvent.click(screen.getAllByRole('button', { name: /New sprint/ })[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'New' })[0]);
     expect(onNewSprint).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getAllByText('Edit')[0]);
     expect(onEditSprint).toHaveBeenCalledWith(sprint);
@@ -270,6 +274,10 @@ describe('workspace view components', () => {
       <RoadmapView
         projects={[]}
         tasks={[]}
+        milestones={[]}
+        onNewMilestone={vi.fn()}
+        onEditMilestone={vi.fn()}
+        onDeleteMilestone={vi.fn()}
         sprints={[]}
         onOpenTask={vi.fn()}
         onNewSprint={vi.fn()}

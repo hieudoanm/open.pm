@@ -1,6 +1,6 @@
-import { PiPencilSimple, PiPlus, PiTrash } from 'react-icons/pi';
+import { PiDiamond, PiPencilSimple, PiPlus, PiTrash } from 'react-icons/pi';
 
-import type { Project, Sprint, Task } from '@/lib/types';
+import type { Milestone, Project, Sprint, Task } from '@/lib/types';
 import { clamp, dateValue, formatDate } from '@/lib/workflow';
 
 import { EmptyState, PageHeader, StatusBadge } from './ui';
@@ -18,26 +18,37 @@ export default function RoadmapView({
   projects,
   tasks,
   sprints,
+  milestones = [],
   onOpenTask,
   onNewSprint,
   onEditSprint,
   onDeleteSprint,
+  onNewMilestone = () => undefined,
+  onEditMilestone = () => undefined,
+  onDeleteMilestone = async () => undefined,
   canAdmin = true,
+  canWrite = true,
 }: {
   projects: Project[];
   tasks: Task[];
   sprints: Sprint[];
+  milestones?: Milestone[];
   onOpenTask: (task: Task) => void;
   onNewSprint: () => void;
   onEditSprint: (sprint: Sprint) => void;
   onDeleteSprint: (sprint: Sprint) => Promise<void>;
+  onNewMilestone?: () => void;
+  onEditMilestone?: (milestone: Milestone) => void;
+  onDeleteMilestone?: (milestone: Milestone) => Promise<void>;
   canAdmin?: boolean;
+  canWrite?: boolean;
 }) {
   const now = LOADED_AT;
   const dates = [
     ...projects.flatMap((project) => [project.start_date, project.due_date]),
     ...tasks.flatMap((task) => [task.start_date, task.due_date]),
     ...sprints.flatMap((sprint) => [sprint.start_date, sprint.end_date]),
+    ...milestones.map((milestone) => milestone.date),
   ]
     .map(dateValue)
     .filter((value): value is number => value !== null);
@@ -123,6 +134,22 @@ export default function RoadmapView({
                           style={{ left: `${todayLeft}%` }}
                           title="Today"
                         />
+                        {milestones
+                          .filter((milestone) => milestone.project_id === project.id)
+                          .map((milestone) => {
+                            const position = dateValue(milestone.date);
+                            if (position === null) return null;
+                            const left = clamp(((position - min) / span) * 100, 0, 100);
+                            return (
+                              <span
+                                key={milestone.id}
+                                className="absolute top-9 z-10 -translate-x-1/2"
+                                style={{ left: `${left}%`, color: milestone.color }}
+                                title={`${milestone.name} · ${formatDate(milestone.date)}`}>
+                                <PiDiamond className="size-3.5" />
+                              </span>
+                            );
+                          })}
                       </div>
                     </div>
                     {projectTasks.slice(0, 6).map((task) => {
@@ -205,6 +232,23 @@ export default function RoadmapView({
                           {formatDate(sprint.start_date)} —{' '}
                           {formatDate(sprint.end_date)}
                         </p>
+                        {(() => {
+                          const sprintTasks = tasks.filter(
+                            (task) =>
+                              task.sprint_id === sprint.id &&
+                              task.status !== 'done' &&
+                              task.status !== 'cancelled'
+                          );
+                          const points = sprintTasks.reduce(
+                            (sum, task) => sum + task.estimate,
+                            0
+                          );
+                          return points ? (
+                            <p className="text-base-content/55 mt-1 text-xs tabular-nums">
+                              {points} open points across {sprintTasks.length} items
+                            </p>
+                          ) : null;
+                        })()}
                         {canAdmin ? (
                           <div className="mt-3 flex justify-end gap-1">
                             <button
@@ -225,6 +269,72 @@ export default function RoadmapView({
                   {!sprints.length ? (
                     <p className="text-base-content/50 text-sm">
                       No sprints yet.
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+            <div className="card bg-base-100">
+              <div className="card-body p-5">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-semibold">Milestones</h2>
+                  {canWrite ? (
+                    <button
+                      className="btn btn-xs btn-primary"
+                      aria-label="New milestone"
+                      onClick={onNewMilestone}>
+                      <PiPlus /> New
+                    </button>
+                  ) : null}
+                </div>
+                <div className="mt-4 space-y-2">
+                  {[...milestones]
+                    .sort((a, b) => a.date.localeCompare(b.date))
+                    .map((milestone) => {
+                      const project = projects.find(
+                        (item) => item.id === milestone.project_id
+                      );
+                      return (
+                        <div
+                          key={milestone.id}
+                          className="rounded-box border-base-300 flex items-center justify-between gap-2 border p-3">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <PiDiamond
+                              className="size-4 shrink-0"
+                             
+                              style={{ color: milestone.color }}
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold">
+                                {milestone.name}
+                              </p>
+                              <p className="text-base-content/45 text-xs">
+                                {project?.key} · {formatDate(milestone.date)}
+                              </p>
+                            </div>
+                          </div>
+                          {canWrite ? (
+                            <div className="flex shrink-0 gap-1">
+                              <button
+                                className="btn btn-xs btn-circle btn-ghost"
+                                aria-label={`Edit milestone ${milestone.name}`}
+                                onClick={() => onEditMilestone(milestone)}>
+                                <PiPencilSimple />
+                              </button>
+                              <button
+                                className="btn btn-xs btn-circle btn-ghost text-error"
+                                aria-label={`Delete milestone ${milestone.name}`}
+                                onClick={() => void onDeleteMilestone(milestone)}>
+                                <PiTrash />
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  {!milestones.length ? (
+                    <p className="text-base-content/50 text-sm">
+                      No milestones yet. Mark releases and deadlines on the roadmap.
                     </p>
                   ) : null}
                 </div>

@@ -13,12 +13,18 @@ pub mod activity;
 pub mod attachments;
 pub mod auth;
 pub mod comments;
+pub mod import_export;
 pub mod labels;
 pub mod members;
+pub mod milestones;
+pub mod notifications;
+pub mod notify;
 pub mod projects;
 pub mod realtime;
+pub mod saved_views;
 pub mod sprints;
 pub mod tasks;
+pub mod webhooks;
 
 pub(crate) type Connection = deadpool::managed::Object<ConnectionManager>;
 

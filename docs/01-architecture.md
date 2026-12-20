@@ -89,6 +89,29 @@ Thin executable exposing:
 
 Operational behavior should be added to library crates first and delegated here.
 
+### Collaboration and automation subsystems
+
+Beyond the core portfolio tables, the schema includes:
+
+- `task_dependencies` — directed blocker/blocked edges with transitive cycle
+  prevention enforced in `pm_store::dependencies`
+- `task_watchers` — member/task subscriptions that drive notifications
+- `notifications` — per-member inbox rows with read state
+- `milestones` — project-scoped date markers for the roadmap
+- `saved_views` — per-user named filter sets
+- `api_tokens` — hashed personal access tokens (`opm_…`) with usage tracking
+- `webhooks` + `webhook_deliveries` — outbound event hooks and their audit
+  trail; delivery is asynchronous (`tokio::spawn`) and signed with HMAC-SHA256
+- `auth_events` — authentication audit log feeding the admin security view
+
+Recurring tasks store a `recurrence` cadence on the task itself; completing one
+spawns the next instance with shifted due dates. Workspace export/import is
+versioned (`schema_version`) and restores a full workspace into an empty
+database only. OIDC single sign-on lives in `pm_server::oidc`: discovery and
+JWKS are fetched from the provider, ID tokens are validated for signature,
+issuer, audience, expiry and nonce, and users are auto-provisioned on first
+sign-in.
+
 ## Data model
 
 ```text

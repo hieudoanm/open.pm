@@ -37,6 +37,7 @@ pub fn bearer_or_cookie_token(headers: &axum::http::HeaderMap) -> Option<String>
 fn is_public_api(method: &axum::http::Method, path: &str) -> bool {
     path == "/api/health"
         || path == "/api/auth/status"
+        || path.starts_with("/api/auth/oidc/")
         || (method == axum::http::Method::POST
             && (path == "/api/auth/setup"
                 || path == "/api/auth/login"
@@ -44,13 +45,22 @@ fn is_public_api(method: &axum::http::Method, path: &str) -> bool {
 }
 
 fn can_access(user: &User, method: &axum::http::Method, path: &str) -> bool {
-    if path.starts_with("/api/auth/users") || path == "/api/export" || path == "/api/seed" {
+    if path.starts_with("/api/auth/users")
+        || path == "/api/auth/events"
+        || path == "/api/export"
+        || path == "/api/seed"
+        || path == "/api/import"
+        || path.starts_with("/api/webhooks")
+    {
         return user.role == "admin";
     }
     if method == axum::http::Method::GET
         || method == axum::http::Method::HEAD
         || method == axum::http::Method::OPTIONS
         || path == "/api/auth/password"
+        || path.starts_with("/api/auth/tokens")
+        || path.starts_with("/api/notifications")
+        || path.starts_with("/api/views")
     {
         return true;
     }
@@ -62,6 +72,8 @@ fn can_access(user: &User, method: &axum::http::Method, path: &str) -> bool {
                 || path == "/api/auth/password"
                 || path == "/api/tasks"
                 || path.starts_with("/api/tasks/")
+                || path == "/api/milestones"
+                || path.starts_with("/api/milestones/")
                 || path == "/api/comments"
                 || path.starts_with("/api/comments/")
                 || path == "/api/attachments"
@@ -93,13 +105,21 @@ pub async fn authenticate(
         return AppError::Unauthorized("authentication required".into()).into_response();
     };
     let user = match state.db.get().await {
-        Ok(conn) => match pm_store::auth::user_for_session(&conn, &token) {
-            Ok(Some(user)) => user,
-            Ok(None) => {
-                return AppError::Unauthorized("session expired or invalid".into()).into_response();
+        Ok(conn) => {
+            let session_user = pm_store::auth::user_for_session(&conn, &token);
+            match session_user {
+                Ok(Some(user)) => user,
+                Ok(None) => match pm_store::tokens::user_for_token(&conn, &token) {
+                    Ok(Some(user)) => user,
+                    Ok(None) => {
+                        return AppError::Unauthorized("session expired or invalid".into())
+                            .into_response();
+                    }
+                    Err(error) => return error.into_response(),
+                },
+                Err(error) => return error.into_response(),
             }
-            Err(error) => return error.into_response(),
-        },
+        }
         Err(error) => {
             return AppError::Internal(format!("database connection: {error}")).into_response();
         }
@@ -114,7 +134,7 @@ pub async fn authenticate(
         && method != axum::http::Method::HEAD
         && response.status().is_success()
     {
-        state.publish_workspace_change();
+        state.publish_mutation(method.as_str(), &path);
     }
     response
 }

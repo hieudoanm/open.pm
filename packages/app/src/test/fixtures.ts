@@ -141,6 +141,8 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     start_date: '2026-01-02',
     due_date: '2999-01-10',
     labels: [label.id],
+    recurrence: 'none',
+    recurrence_of: null,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     completed_at: null,
@@ -187,6 +189,7 @@ export const comment: Comment = {
   author_id: member.id,
   body: 'This needs one more test.',
   created_at: '2026-01-01T12:30:00Z',
+  updated_at: null,
 };
 
 export const dashboard: Dashboard = {
@@ -198,6 +201,9 @@ export const dashboard: Dashboard = {
   overdue_task_count: 1,
   total_points: 13,
   open_points: 10,
+  velocity: [],
+  burndown: [],
+  avg_cycle_days: 0,
   projects: [
     {
       project,

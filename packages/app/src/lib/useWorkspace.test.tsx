@@ -69,6 +69,8 @@ function installWorkspaceFetch() {
       return Promise.resolve(jsonResponse(workspaceData.labels));
     if (url.includes('/api/tasks'))
       return Promise.resolve(jsonResponse(workspaceData.tasks));
+    if (url.includes('/api/milestones'))
+      return Promise.resolve(jsonResponse([]));
     if (url.includes('/api/activity'))
       return Promise.resolve(jsonResponse(workspaceData.activity));
     if (url.includes('/api/dashboard'))
@@ -165,6 +167,7 @@ describe('useWorkspace', () => {
         start_date: null,
         due_date: null,
         labels: [],
+        recurrence: 'none',
       });
     });
     await act(async () => {

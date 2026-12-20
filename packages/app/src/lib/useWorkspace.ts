@@ -6,12 +6,14 @@ import { API_URL, api, patch, post, remove } from './api';
 import type {
   Activity,
   CreateMemberInput,
+  CreateMilestoneInput,
   CreateProjectInput,
   CreateSprintInput,
   CreateTaskInput,
   Dashboard,
   Label,
   Member,
+  Milestone,
   Project,
   Sprint,
   Task,
@@ -28,6 +30,7 @@ export interface WorkspaceState {
   sprints: Sprint[];
   labels: Label[];
   tasks: Task[];
+  milestones: Milestone[];
   activity: Activity[];
   dashboard: Dashboard | null;
   refresh: () => Promise<void>;
@@ -42,6 +45,12 @@ export interface WorkspaceState {
     input: Partial<CreateSprintInput>
   ) => Promise<void>;
   deleteSprint: (id: string) => Promise<void>;
+  createMilestone: (input: CreateMilestoneInput) => Promise<void>;
+  updateMilestone: (
+    id: string,
+    input: Partial<CreateMilestoneInput>
+  ) => Promise<void>;
+  deleteMilestone: (id: string) => Promise<void>;
   createTask: (input: CreateTaskInput) => Promise<void>;
   updateTask: (id: string, input: UpdateTaskInput) => Promise<void>;
   moveTask: (id: string, status: string, position: number) => Promise<void>;
@@ -57,6 +66,7 @@ export function useWorkspace(): WorkspaceState {
   const [sprints, setSprints] = useState<Sprint[]>([]);
   const [labels, setLabels] = useState<Label[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
 
@@ -68,6 +78,7 @@ export function useWorkspace(): WorkspaceState {
         nextSprints,
         nextLabels,
         nextTasks,
+        nextMilestones,
         nextActivity,
         nextDashboard,
       ] = await Promise.all([
@@ -76,6 +87,7 @@ export function useWorkspace(): WorkspaceState {
         api<Sprint[]>('/api/sprints'),
         api<Label[]>('/api/labels'),
         api<Task[]>('/api/tasks'),
+        api<Milestone[]>('/api/milestones'),
         api<Activity[]>('/api/activity?limit=150'),
         api<Dashboard>('/api/dashboard'),
       ]);
@@ -84,6 +96,7 @@ export function useWorkspace(): WorkspaceState {
       setSprints(nextSprints);
       setLabels(nextLabels);
       setTasks(nextTasks);
+      setMilestones(nextMilestones);
       setActivity(nextActivity);
       setDashboard(nextDashboard);
       setError(null);
@@ -155,6 +168,7 @@ export function useWorkspace(): WorkspaceState {
     sprints,
     labels,
     tasks,
+    milestones,
     activity,
     dashboard,
     refresh: () => load(false),
@@ -168,6 +182,10 @@ export function useWorkspace(): WorkspaceState {
     updateSprint: (id, input) =>
       mutate(() => patch(`/api/sprints/${id}`, input)),
     deleteSprint: (id) => mutate(() => remove(`/api/sprints/${id}`)),
+    createMilestone: (input) => mutate(() => post('/api/milestones', input)),
+    updateMilestone: (id, input) =>
+      mutate(() => patch(`/api/milestones/${id}`, input)),
+    deleteMilestone: (id) => mutate(() => remove(`/api/milestones/${id}`)),
     createTask: (input) => mutate(() => post('/api/tasks', input)),
     updateTask: (id, input) => mutate(() => patch(`/api/tasks/${id}`, input)),
     moveTask: (id, status, position) =>

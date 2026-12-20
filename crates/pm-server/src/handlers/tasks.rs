@@ -1,13 +1,45 @@
 use std::sync::Arc;
 
+use axum::Extension;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Json;
-use pm_core::{CreateTaskRequest, MoveTaskRequest, Result, Task, TaskListQuery, UpdateTaskRequest};
-use pm_store::{activity, attachments, tasks};
+use pm_core::{
+    AddDependencyRequest, CreateTaskRequest, MoveTaskRequest, Result, Task, TaskListQuery,
+    UpdateTaskRequest,
+};
+use pm_store::{activity, attachments, dependencies, tasks, watchers};
 
-use super::{attachments::remove_attachment_file, connection, not_found};
+use super::{attachments::remove_attachment_file, connection, not_found, notify};
+use crate::auth::CurrentUser;
 use crate::state::AppState;
+
+/// Spawns the next instance when a recurring task transitions into `done` and
+/// records the recurrence in the audit feed.
+fn spawn_recurrence_if_newly_done(
+    conn: &rusqlite::Connection,
+    before: Option<&Task>,
+    task: &Task,
+    actor: Option<&str>,
+) -> Result<()> {
+    if task.status != "done" || !before.is_some_and(|prior| prior.status != "done") {
+        return Ok(());
+    }
+    if let Some(next) = tasks::spawn_recurrence(conn, task)? {
+        activity::record_activity(
+            conn,
+            Some(&task.project_id),
+            Some(&next.id),
+            actor,
+            "task.recurred",
+            &format!(
+                "Recurring task “{}” scheduled the next instance",
+                task.title
+            ),
+        )?;
+    }
+    Ok(())
+}
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
@@ -26,35 +58,77 @@ pub async fn get(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> 
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
+    Extension(current): Extension<CurrentUser>,
     Json(request): Json<CreateTaskRequest>,
 ) -> Result<Json<Task>> {
     let conn = connection(&state).await?;
+    let actor = current.0.member_id.as_deref();
     let task = tasks::create_task(&conn, &request)?;
     activity::record_activity(
         &conn,
         Some(&task.project_id),
         Some(&task.id),
-        task.reporter_id.as_deref(),
+        task.reporter_id.as_deref().or(actor),
         "task.created",
         &format!("Created “{}”", task.title),
+    )?;
+    notify::auto_watch(&conn, &task.id, task.reporter_id.as_deref().or(actor));
+    notify::auto_watch(&conn, &task.id, task.assignee_id.as_deref());
+    notify::notify_assignment(
+        &conn,
+        &task.id,
+        &task.title,
+        task.assignee_id.as_deref(),
+        actor,
     )?;
     Ok(Json(task))
 }
 
 pub async fn update(
     State(state): State<Arc<AppState>>,
+    Extension(current): Extension<CurrentUser>,
     Path(id): Path<String>,
     Json(request): Json<UpdateTaskRequest>,
 ) -> Result<Json<Task>> {
     let conn = connection(&state).await?;
+    let actor = current.0.member_id.as_deref();
+    let previous = tasks::get_task(&conn, &id)?;
+    let reassigned = matches!(
+        (&request.assignee_id, &previous),
+        (Some(Some(new)), Some(before)) if before.assignee_id.as_ref() != Some(new)
+    );
     let task = tasks::update_task(&conn, &id, &request)?.ok_or_else(|| not_found("task"))?;
     activity::record_activity(
         &conn,
         Some(&task.project_id),
         Some(&task.id),
-        task.assignee_id.as_deref(),
+        actor.or(task.assignee_id.as_deref()),
         "task.updated",
         &format!("Updated “{}”", task.title),
+    )?;
+    notify::auto_watch(&conn, &task.id, task.assignee_id.as_deref());
+    let mut skip = Vec::new();
+    if reassigned {
+        notify::notify_assignment(
+            &conn,
+            &task.id,
+            &task.title,
+            task.assignee_id.as_deref(),
+            actor,
+        )?;
+        if let Some(assignee) = &task.assignee_id {
+            skip.push(assignee.clone());
+        }
+    }
+    spawn_recurrence_if_newly_done(&conn, previous.as_ref(), &task, actor)?;
+    notify::notify_watchers(
+        &conn,
+        &task.id,
+        &task.title,
+        "update",
+        "was updated",
+        actor,
+        &skip,
     )?;
     Ok(Json(task))
 }
@@ -65,6 +139,7 @@ pub async fn move_task(
     Json(request): Json<MoveTaskRequest>,
 ) -> Result<Json<Task>> {
     let conn = connection(&state).await?;
+    let before = tasks::get_task(&conn, &id)?;
     let task = tasks::move_task(&conn, &id, &request.status, request.position)?
         .ok_or_else(|| not_found("task"))?;
     activity::record_activity(
@@ -78,6 +153,16 @@ pub async fn move_task(
             task.title,
             task.status.replace('_', " ")
         ),
+    )?;
+    spawn_recurrence_if_newly_done(&conn, before.as_ref(), &task, task.assignee_id.as_deref())?;
+    notify::notify_watchers(
+        &conn,
+        &task.id,
+        &task.title,
+        "update",
+        &format!("moved to {}", task.status.replace('_', " ")),
+        task.assignee_id.as_deref(),
+        &[],
     )?;
     Ok(Json(task))
 }
@@ -103,5 +188,102 @@ pub async fn remove(
         "task.deleted",
         &format!("Deleted “{}”", task.title),
     )?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn dependencies(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>> {
+    let conn = connection(&state).await?;
+    if tasks::get_task(&conn, &id)?.is_none() {
+        return Err(not_found("task"));
+    }
+    Ok(Json(serde_json::json!({
+        "blockers": dependencies::list_blockers(&conn, &id)?,
+        "blocking": dependencies::list_blocked(&conn, &id)?,
+    })))
+}
+
+pub async fn add_dependency(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(request): Json<AddDependencyRequest>,
+) -> Result<Json<serde_json::Value>> {
+    let conn = connection(&state).await?;
+    let dependency = dependencies::add_dependency(&conn, &request.blocker_id, &id)?;
+    activity::record_activity(
+        &conn,
+        None,
+        Some(&id),
+        None,
+        "task.dependency_added",
+        "Dependency added",
+    )?;
+    Ok(Json(serde_json::json!(dependency)))
+}
+
+pub async fn remove_dependency(
+    State(state): State<Arc<AppState>>,
+    Path((id, blocker_id)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    let conn = connection(&state).await?;
+    if !dependencies::remove_dependency(&conn, &blocker_id, &id)? {
+        return Err(not_found("dependency"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn watchers_endpoint(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<CurrentUser>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>> {
+    let conn = connection(&state).await?;
+    if tasks::get_task(&conn, &id)?.is_none() {
+        return Err(not_found("task"));
+    }
+    let list = watchers::list_watchers(&conn, &id)?;
+    let watching = current
+        .0
+        .member_id
+        .as_ref()
+        .is_some_and(|member| list.contains(member));
+    Ok(Json(serde_json::json!({
+        "watchers": list,
+        "watching": watching,
+    })))
+}
+
+pub async fn watch(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<CurrentUser>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>> {
+    let conn = connection(&state).await?;
+    if tasks::get_task(&conn, &id)?.is_none() {
+        return Err(not_found("task"));
+    }
+    let Some(member_id) = current.0.member_id.as_deref() else {
+        return Err(pm_core::AppError::BadRequest(
+            "your account is not linked to a member profile".into(),
+        ));
+    };
+    watchers::watch(&conn, &id, member_id)?;
+    Ok(Json(serde_json::json!({ "watching": true })))
+}
+
+pub async fn unwatch(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<CurrentUser>,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    let conn = connection(&state).await?;
+    let Some(member_id) = current.0.member_id.as_deref() else {
+        return Err(pm_core::AppError::BadRequest(
+            "your account is not linked to a member profile".into(),
+        ));
+    };
+    watchers::unwatch(&conn, &id, member_id)?;
     Ok(StatusCode::NO_CONTENT)
 }

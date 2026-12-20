@@ -68,6 +68,7 @@ export default function WorkloadView({
                   140
                 )
               : 0;
+            const overcommitted = utilization > 100;
             return (
               <article key={member.id} className="card bg-base-100">
                 <div className="card-body p-5">
@@ -121,6 +122,15 @@ export default function WorkloadView({
                       <span>Capacity load</span>
                       <span>
                         {utilization}% of {member.weekly_capacity} pts
+                        {overcommitted ? (
+                          <span className="badge badge-error badge-xs ml-2">
+                            overcommitted
+                          </span>
+                        ) : utilization > 80 ? (
+                          <span className="badge badge-warning badge-xs ml-2">
+                            near capacity
+                          </span>
+                        ) : null}
                       </span>
                     </div>
                     <progress

@@ -38,23 +38,56 @@ It is designed as a small durable system rather than a large SaaS imitation:
 ### Planning and delivery insight
 
 - Sprint CRUD with goals and date windows
-- Portfolio roadmap with project bars, sprint windows and dated work items
-- Team capacity and workload view
+- Portfolio roadmap with project bars, sprint windows, milestones and dated
+  work items
+- Sprint velocity, 30-day open-points burndown and average cycle time on the
+  dashboard
+- Team capacity and workload view with overcommitment warnings
 - Dashboard metrics for active projects, open work, points and overdue
   commitments
 - Activity/audit feed for workspace mutations
+- Task dependencies (blocked-by/blocking) with cycle prevention
+- Recurring tasks (daily, weekly, biweekly, monthly) that schedule their next
+  instance when completed
+- Epic grouping: epics are first-class work-item types and the table can group
+  children under them
+
+### Collaboration
+
+- In-app notifications for assignments, `@mentions` and watched-task activity,
+  with a live unread badge
+- Markdown comments with mention highlighting, editing and per-author/admin
+  deletion
+- Task watchers: auto-watch on assignment and mention, manual toggle in the
+  drawer
+- Saved table views per user, bulk status/priority/reassign operations
+- Command palette (`Ctrl+K`/`⌘K`) with fuzzy task search plus keyboard
+  shortcuts (`c` new task, `1`–`8` switch views)
 
 ### Access control, attachments and realtime
 
-- First-run admin setup followed by email/password sign-in
+- First-run admin setup followed by email/password sign-in, or single sign-on
+  through any OpenID Connect provider (Authentik, Keycloak, Pocket ID, Entra
+  ID) with PKCE and automatic user provisioning
 - Session tokens delivered as an `HttpOnly` cookie or returned for
   `Authorization: Bearer` clients
-- Roles: **admin** (full control, user management, seed/export), **member**
-  (work-item editing) and **viewer** (read-only)
-- File attachments on work items with upload, download and deletion; files are
-  stored under the data directory
+- Personal API tokens (`opm_…`) for scripts, CI and the remote CLI
+- Roles: **admin** (full control, user management, seed/export, webhooks),
+  **member** (work-item editing) and **viewer** (read-only)
+- Login rate limiting after repeated failures plus an authentication audit log
+- File attachments on work items with upload, download, image previews and
+  deletion; files are stored under the data directory
 - Server-sent events invalidate and refresh every connected browser session
   automatically when the workspace changes
+
+### Integrations and migration
+
+- Outbound webhooks signed with HMAC-SHA256, with event filtering, delivery
+  history and test deliveries
+- Workspace import: restore a JSON export into an empty workspace through the
+  UI, CLI or API
+- Task importers for CSV, GitHub Issues and Jira JSON exports
+- Remote CLI: `pm tasks list` and `pm tasks move` against any running instance
 
 ### Local-first administration
 
@@ -139,6 +172,12 @@ pm serve              # start the API server
 pm migrate            # create/upgrade the SQLite database
 pm seed               # seed only when the workspace is empty
 pm export backup.json # write a complete JSON export
+pm import backup.json # restore an export into an empty workspace
+pm import-tasks --format csv --project OSS tasks.csv   # import CSV tasks
+pm import-tasks --format github --project OSS issues.json
+pm import-tasks --format jira --project OSS jira.json
+pm tasks list [--status todo] [--project ID]  # remote mode, needs PM_API_TOKEN
+pm tasks move <id> done                       # move a task remotely
 pm --help             # all commands and environment variables
 ```
 
@@ -206,6 +245,16 @@ Backend environment:
 | `PM_SEED_DEMO` | `true`             | Seed demo data only when empty              |
 | `PM_WEB_DIST`  | `packages/app/out` | Static UI export served by the Rust process |
 
+Single sign-on (optional — OIDC is disabled unless both values are set):
+
+| Variable                | Default  | Purpose                                        |
+| ----------------------- | -------- | ---------------------------------------------- |
+| `PM_OIDC_ISSUER`        | —        | OIDC issuer URL (e.g. `https://id.example.com`) |
+| `PM_OIDC_CLIENT_ID`     | —        | OIDC client id                                 |
+| `PM_OIDC_CLIENT_SECRET` | —        | Optional client secret (public clients use PKCE) |
+| `PM_OIDC_DEFAULT_ROLE`  | `viewer` | Role for auto-provisioned SSO users            |
+| `PM_OIDC_LABEL`         | `SSO`    | Label on the sign-in button                    |
+
 Frontend environment:
 
 | Variable                 | Default                                                       | Purpose                      |
@@ -236,6 +285,13 @@ GET    /api/auth/users        # admin
 POST   /api/auth/users        # admin
 PATCH  /api/auth/users/{id}   # admin
 DELETE /api/auth/users/{id}   # admin
+GET    /api/auth/events       # admin — authentication audit log
+GET    /api/auth/tokens
+POST   /api/auth/tokens
+DELETE /api/auth/tokens/{id}
+GET    /api/auth/oidc/config  # public: SSO availability
+GET    /api/auth/oidc/login   # public: redirect to the provider
+GET    /api/auth/oidc/callback
 
 GET    /api/dashboard
 GET    /api/export            # admin
@@ -255,6 +311,38 @@ DELETE /api/tasks/{id}
 POST   /api/tasks/{id}/move
 GET    /api/tasks/{id}/comments
 POST   /api/tasks/{id}/comments
+PATCH  /api/comments/{id}
+DELETE /api/comments/{id}
+
+GET    /api/tasks/{id}/dependencies
+POST   /api/tasks/{id}/dependencies
+DELETE /api/tasks/{id}/dependencies/{blocker_id}
+GET    /api/tasks/{id}/watchers
+POST   /api/tasks/{id}/watchers
+DELETE /api/tasks/{id}/watchers/{member_id}
+
+GET    /api/notifications
+POST   /api/notifications/{id}/read
+POST   /api/notifications/read-all
+
+GET    /api/milestones
+POST   /api/milestones
+PATCH  /api/milestones/{id}
+DELETE /api/milestones/{id}
+
+GET    /api/views
+POST   /api/views
+PATCH  /api/views/{id}
+DELETE /api/views/{id}
+
+GET    /api/webhooks            # admin
+POST   /api/webhooks            # admin
+PATCH  /api/webhooks/{id}       # admin
+DELETE /api/webhooks/{id}       # admin
+GET    /api/webhooks/{id}/deliveries
+POST   /api/webhooks/{id}/test
+
+POST   /api/import              # admin — restore an export into an empty workspace
 
 GET    /api/tasks/{id}/attachments
 POST   /api/tasks/{id}/attachments

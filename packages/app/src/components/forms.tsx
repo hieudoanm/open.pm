@@ -4,11 +4,13 @@ import { FormEvent, useState } from 'react';
 
 import type {
   CreateMemberInput,
+  CreateMilestoneInput,
   CreateProjectInput,
   CreateSprintInput,
   CreateTaskInput,
   Label,
   Member,
+  Milestone,
   Project,
   Sprint,
   Task,
@@ -45,6 +47,7 @@ function errorMessage(cause: unknown): string {
 
 export function TaskFormModal({
   task,
+  tasks = [],
   defaultProjectId,
   projects,
   sprints,
@@ -54,6 +57,7 @@ export function TaskFormModal({
   onClose,
 }: {
   task?: Task;
+  tasks?: Task[];
   defaultProjectId?: string;
   projects: Project[];
   sprints: Sprint[];
@@ -78,6 +82,7 @@ export function TaskFormModal({
     start_date: task?.start_date ?? null,
     due_date: task?.due_date ?? null,
     labels: task?.labels ?? [],
+    recurrence: task?.recurrence ?? 'none',
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -233,6 +238,28 @@ export function TaskFormModal({
                   {sprint.name}
                 </option>
               ))}
+            </select>
+          </Field>
+          <Field label="Epic">
+            <select
+              className="select select-bordered w-full"
+              value={form.parent_id ?? ''}
+              onChange={(event) =>
+                setForm({ ...form, parent_id: event.target.value || null })
+              }>
+              <option value="">No epic</option>
+              {tasks
+                .filter(
+                  (candidate) =>
+                    candidate.kind === 'epic' &&
+                    candidate.project_id === form.project_id &&
+                    candidate.id !== task?.id
+                )
+                .map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.title}
+                  </option>
+                ))}
             </select>
           </Field>
           <Field label="Start date">
@@ -682,6 +709,106 @@ export function SprintFormModal({
             className="btn btn-primary"
             disabled={saving || !projects.length}>
             {saving ? 'Saving…' : sprint ? 'Save sprint' : 'Create sprint'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+
+export function MilestoneFormModal({
+  milestone,
+  projects,
+  defaultProjectId,
+  onSubmit,
+  onClose,
+}: {
+  milestone?: Milestone;
+  projects: Project[];
+  defaultProjectId?: string;
+  onSubmit: (input: CreateMilestoneInput) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [form, setForm] = useState<CreateMilestoneInput>({
+    project_id: milestone?.project_id ?? defaultProjectId ?? projects[0]?.id ?? '',
+    name: milestone?.name ?? '',
+    date: milestone?.date ?? '',
+    color: milestone?.color ?? '#f59e0b',
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      await onSubmit(form);
+      onClose();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={milestone ? 'Edit milestone' : 'New milestone'}
+      onClose={onClose}>
+      <form onSubmit={submit} className="grid gap-4">
+        <Field label="Project">
+          <select
+            className="select select-bordered w-full"
+            value={form.project_id}
+            onChange={(event) => setForm({ ...form, project_id: event.target.value })}>
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Name">
+          <input
+            className="input input-bordered w-full"
+            value={form.name}
+            onChange={(event) => setForm({ ...form, name: event.target.value })}
+            placeholder="Beta release"
+            required
+            autoFocus
+          />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Date">
+            <input
+              type="date"
+              className="input input-bordered w-full"
+              value={form.date}
+              onChange={(event) => setForm({ ...form, date: event.target.value })}
+              required
+            />
+          </Field>
+          <Field label="Color">
+            <input
+              type="color"
+              className="input input-bordered h-10 w-full p-1"
+              value={form.color}
+              onChange={(event) => setForm({ ...form, color: event.target.value })}
+            />
+          </Field>
+        </div>
+        {error ? <p className="text-error text-sm">{error}</p> : null}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={saving || !projects.length}>
+            {saving ? 'Saving…' : milestone ? 'Save milestone' : 'Create milestone'}
           </button>
         </div>
       </form>

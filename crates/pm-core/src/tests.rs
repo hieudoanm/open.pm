@@ -4,9 +4,10 @@ use serde_json::json;
 
 use crate::{
     ActivityQuery, AppError, CreateCommentRequest, CreateLabelRequest, CreateMemberRequest,
-    CreateProjectRequest, CreateSprintRequest, CreateTaskRequest, MoveTaskRequest, TaskListQuery,
+    CreateMilestoneRequest, CreateProjectRequest, CreateSavedViewRequest, CreateSprintRequest,
+    CreateTaskRequest, CreateUserRequest, CreateWebhookRequest, MoveTaskRequest, TaskListQuery,
     UpdateLabelRequest, UpdateMemberRequest, UpdateProjectRequest, UpdateSprintRequest,
-    UpdateTaskRequest,
+    UpdateTaskRequest, UpdateWebhookRequest,
 };
 
 #[test]
@@ -26,6 +27,10 @@ fn app_error_display_and_response_statuses_are_stable() {
         (
             AppError::Internal("broken".into()),
             StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+        (
+            AppError::TooManyRequests("slow down".into()),
+            StatusCode::TOO_MANY_REQUESTS,
         ),
     ];
 
@@ -135,4 +140,102 @@ fn update_and_query_requests_deserialize_optional_fields() {
         serde_json::from_value(json!({ "project_id": "p1", "limit": 20 })).unwrap();
     assert_eq!(activity_query.project_id.as_deref(), Some("p1"));
     assert_eq!(activity_query.limit, Some(20));
+}
+
+#[test]
+fn collaboration_requests_apply_documented_defaults() {
+    let task: CreateTaskRequest =
+        serde_json::from_value(json!({ "project_id": "p1", "title": "Task" })).unwrap();
+    assert_eq!(task.recurrence, "");
+    assert!(task.labels.is_empty());
+
+    let milestone: CreateMilestoneRequest =
+        serde_json::from_value(json!({ "project_id": "p1", "name": "Beta", "date": "2026-03-01" }))
+            .unwrap();
+    assert_eq!(milestone.color, "#f59e0b");
+
+    let view: CreateSavedViewRequest =
+        serde_json::from_value(json!({ "name": "Mine", "view": "table" })).unwrap();
+    assert_eq!(view.filters, serde_json::Value::Null);
+
+    let user: CreateUserRequest = serde_json::from_value(
+        json!({ "name": "U", "email": "u@example.com", "password": "password-1" }),
+    )
+    .unwrap();
+    assert_eq!(user.role, "member");
+
+    let webhook: CreateWebhookRequest =
+        serde_json::from_value(json!({ "url": "https://example.com/hook" })).unwrap();
+    assert_eq!(webhook.events, "*");
+    assert!(webhook.active);
+    assert!(webhook.secret.is_empty());
+
+    let update: UpdateWebhookRequest = serde_json::from_value(json!({ "active": false })).unwrap();
+    assert_eq!(update.active, Some(false));
+    assert!(update.url.is_none());
+}
+
+#[test]
+fn app_error_debug_and_display_cover_every_variant() {
+    let variants = [
+        AppError::BadRequest("x".into()),
+        AppError::NotFound("x".into()),
+        AppError::Conflict("x".into()),
+        AppError::Unauthorized("x".into()),
+        AppError::Forbidden("x".into()),
+        AppError::TooManyRequests("x".into()),
+        AppError::Internal("x".into()),
+    ];
+    for variant in variants {
+        assert!(format!("{variant:?}").contains('('));
+        assert_eq!(variant.to_string(), "x");
+    }
+}
+
+#[test]
+fn domain_serde_defaults_cover_recurrence_and_schema_version() {
+    // `recurrence` and `schema_version` use serde defaults so older exports and
+    // API clients keep working; deserializing sparse payloads exercises them.
+    let value = json!({
+        "id": "t1",
+        "project_id": "p1",
+        "sprint_id": null,
+        "parent_id": null,
+        "title": "Task",
+        "description": "",
+        "status": "todo",
+        "priority": "medium",
+        "kind": "task",
+        "assignee_id": null,
+        "reporter_id": null,
+        "estimate": 0.0,
+        "position": 0,
+        "start_date": null,
+        "due_date": null,
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+        "completed_at": null
+    });
+    let task: crate::Task = serde_json::from_value(value).expect("sparse task");
+    assert_eq!(task.recurrence, "none");
+    assert!(task.recurrence_of.is_none());
+
+    let export_value = json!({
+        "exported_at": "2026-01-01T00:00:00Z",
+        "members": [],
+        "projects": [],
+        "sprints": [],
+        "labels": [],
+        "tasks": [],
+        "comments": [],
+        "activity": [],
+        "attachments": [],
+        "users": [],
+        "milestones": [],
+        "task_dependencies": [],
+        "task_watchers": []
+    });
+    let export: crate::WorkspaceExport =
+        serde_json::from_value(export_value).expect("sparse export");
+    assert_eq!(export.schema_version, 1);
 }

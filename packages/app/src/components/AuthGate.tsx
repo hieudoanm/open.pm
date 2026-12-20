@@ -2,13 +2,37 @@
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 
-import { api, post } from '@/lib/api';
+import { API_URL, api, post } from '@/lib/api';
 import type { AuthStatus, LoginResponse } from '@/lib/types';
 
 import WorkspaceApp from './WorkspaceApp';
 
 function authError(cause: unknown): string {
   return cause instanceof Error ? cause.message : 'Authentication failed';
+}
+
+function OidcButton() {
+  const [oidc, setOidc] = useState<{ enabled: boolean; label?: string } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void api<{ enabled: boolean; label?: string }>('/api/auth/oidc/config')
+      .then((config) => {
+        if (!cancelled) setOidc(config);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (!oidc?.enabled) return null;
+  return (
+    <div className="mt-4">
+      <div className="divider text-base-content/40 text-xs">or</div>
+      <a className="btn btn-outline w-full" href={`${API_URL}/api/auth/oidc/login`}>
+        Sign in with {oidc.label ?? 'SSO'}
+      </a>
+    </div>
+  );
 }
 
 function CredentialsForm({
@@ -97,6 +121,7 @@ function CredentialsForm({
             {submitting ? <span className="loading loading-spinner loading-sm" /> : null}
             {isSetup ? 'Create workspace account' : 'Sign in'}
           </button>
+          {isSetup ? null : <OidcButton />}
         </form>
       </div>
     </div>

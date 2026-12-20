@@ -6,7 +6,9 @@ import {
   PiChartLine,
   PiColumns,
   PiFolderOpen,
+  PiGear,
   PiListChecks,
+  PiMagnifyingGlass,
   PiMoon,
   PiPlus,
   PiPulse,
@@ -17,18 +19,22 @@ import {
 } from 'react-icons/pi';
 
 import { API_URL } from '@/lib/api';
-import type { Project, Sprint, Task, User } from '@/lib/types';
+import type { Milestone, Project, Sprint, Task, User } from '@/lib/types';
 import { useWorkspace } from '@/lib/useWorkspace';
 
 import ActivityView from './ActivityView';
 import BoardView from './BoardView';
+import CommandPalette, { useGlobalShortcuts } from './CommandPalette';
 import DashboardView from './DashboardView';
 import {
   MemberFormModal,
+  MilestoneFormModal,
   ProjectFormModal,
   SprintFormModal,
   TaskFormModal,
 } from './forms';
+import NotificationsMenu from './NotificationsMenu';
+import SettingsView from './SettingsView';
 import ProjectsView from './ProjectsView';
 import RoadmapView from './RoadmapView';
 import TableView from './TableView';
@@ -44,7 +50,8 @@ type View =
   | 'roadmap'
   | 'workload'
   | 'activity'
-  | 'users';
+  | 'users'
+  | 'settings';
 
 const NAVIGATION: Array<{ id: View; label: string; icon: React.ReactNode }> = [
   { id: 'dashboard', label: 'Dashboard', icon: <PiChartLine /> },
@@ -79,12 +86,17 @@ export default function WorkspaceApp({
     null
   );
   const [dark, setDark] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [milestoneModal, setMilestoneModal] = useState<{
+    milestone?: Milestone;
+  } | null>(null);
   const canWrite = user.role === 'admin' || user.role === 'member';
   const canAdmin = user.role === 'admin';
   const navigation = canAdmin
     ? [
         ...NAVIGATION,
         { id: 'users' as View, label: 'Users', icon: <PiShieldCheck /> },
+        { id: 'settings' as View, label: 'Settings', icon: <PiGear /> },
       ]
     : NAVIGATION;
 
@@ -135,6 +147,16 @@ export default function WorkspaceApp({
       defaultProjectId: projectFilter === 'all' ? undefined : projectFilter,
     });
   }
+
+  useGlobalShortcuts({
+    palette: () => setPaletteOpen((value) => !value),
+    createTask: () => openTaskModal(),
+    switchView: (index) => {
+      const item = navigation[index];
+      if (item) setView(item.id);
+    },
+    enabled: !selectedTaskId && !taskModal && !projectModal && !sprintModal && !milestoneModal,
+  });
 
   async function deleteProject(project: Project) {
     if (!canAdmin) return;
@@ -236,11 +258,22 @@ export default function WorkspaceApp({
               (sprint) =>
                 projectFilter === 'all' || sprint.project_id === projectFilter
             )}
+            milestones={workspace.milestones.filter(
+              (milestone) =>
+                projectFilter === 'all' || milestone.project_id === projectFilter
+            )}
             onOpenTask={(task) => setSelectedTaskId(task.id)}
             onNewSprint={() => setSprintModal({})}
             onEditSprint={(sprint) => setSprintModal({ sprint })}
             onDeleteSprint={deleteSprint}
+            onNewMilestone={() => setMilestoneModal({})}
+            onEditMilestone={(milestone) => setMilestoneModal({ milestone })}
+            onDeleteMilestone={async (milestone) => {
+              if (window.confirm(`Delete milestone “${milestone.name}”?`))
+                await workspace.deleteMilestone(milestone.id);
+            }}
             canAdmin={canAdmin}
+            canWrite={canWrite}
           />
         );
       case 'workload':
@@ -258,6 +291,10 @@ export default function WorkspaceApp({
       case 'users':
         return canAdmin ? (
           <UsersView members={workspace.members} currentUser={user} />
+        ) : null;
+      case 'settings':
+        return canAdmin ? (
+          <SettingsView onImported={workspace.refresh} />
         ) : null;
       case 'activity':
         return (
@@ -308,12 +345,27 @@ export default function WorkspaceApp({
                 </span>
               </span>
             </button>
-            <button
-              className="btn btn-sm btn-circle btn-ghost"
-              onClick={toggleTheme}
-              aria-label="Toggle theme">
-              {dark ? <PiSun /> : <PiMoon />}
-            </button>
+            <div className="flex items-center">
+              <button
+                className="btn btn-sm btn-circle btn-ghost"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="Open command palette"
+                title="Command palette (Ctrl+K)">
+                <PiMagnifyingGlass />
+              </button>
+              <NotificationsMenu
+                user={user}
+                members={workspace.members}
+                canSee={!workspace.loading}
+                onOpenTask={(taskId) => setSelectedTaskId(taskId)}
+              />
+              <button
+                className="btn btn-sm btn-circle btn-ghost"
+                onClick={toggleTheme}
+                aria-label="Toggle theme">
+                {dark ? <PiSun /> : <PiMoon />}
+              </button>
+            </div>
           </div>
 
           <nav className="no-scrollbar mt-5 flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
@@ -412,6 +464,7 @@ export default function WorkspaceApp({
       {selectedTask ? (
         <TaskDrawer
           task={selectedTask}
+          tasks={workspace.tasks}
           project={workspace.projects.find(
             (project) => project.id === selectedTask.project_id
           )}
@@ -433,6 +486,7 @@ export default function WorkspaceApp({
       {taskModal && canWrite ? (
         <TaskFormModal
           task={taskModal.task}
+          tasks={workspace.tasks}
           defaultProjectId={taskModal.defaultProjectId}
           projects={workspace.projects}
           sprints={workspace.sprints}
@@ -480,6 +534,42 @@ export default function WorkspaceApp({
           onClose={() => setSprintModal(null)}
         />
       ) : null}
+
+      {milestoneModal && canWrite ? (
+        <MilestoneFormModal
+          milestone={milestoneModal.milestone}
+          projects={workspace.projects}
+          defaultProjectId={projectFilter === 'all' ? undefined : projectFilter}
+          onSubmit={async (input) => {
+            if (milestoneModal.milestone)
+              await workspace.updateMilestone(milestoneModal.milestone.id, input);
+            else await workspace.createMilestone(input);
+          }}
+          onClose={() => setMilestoneModal(null)}
+        />
+      ) : null}
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        tasks={workspace.tasks}
+        projects={workspace.projects}
+        onOpenTask={(taskId) => setSelectedTaskId(taskId)}
+        commands={[
+          {
+            id: 'new-task',
+            label: 'New work item',
+            hint: 'c',
+            run: () => openTaskModal(),
+          },
+          ...navigation.map((item, index) => ({
+            id: `nav-${item.id}`,
+            label: `Go to ${item.label}`,
+            hint: `${index + 1}`,
+            run: () => setView(item.id),
+          })),
+        ]}
+      />
     </div>
   );
 }

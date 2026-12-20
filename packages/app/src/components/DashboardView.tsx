@@ -26,6 +26,84 @@ import {
   StatusBadge,
 } from './ui';
 
+function VelocityChart({ points }: { points: Dashboard['velocity'] }) {
+  if (!points.length) return null;
+  const max = Math.max(...points.map((point) => point.completed_points), 1);
+  return (
+    <div className="card bg-base-100">
+      <div className="card-body p-5">
+        <h3 className="text-sm font-semibold">Sprint velocity</h3>
+        <p className="text-base-content/50 text-xs">
+          Completed points per sprint
+        </p>
+        <div className="mt-4 flex h-32 items-end gap-2">
+          {points.map((point) => (
+            <div key={point.sprint_id} className="group flex min-w-0 flex-1 flex-col items-center gap-1">
+              <span className="text-base-content/50 text-[10px] tabular-nums">
+                {point.completed_points}
+              </span>
+              <div
+                className="bg-primary/80 group-hover:bg-primary w-full rounded-t transition"
+                style={{
+                  height: `${Math.max((point.completed_points / max) * 100, 2)}%`,
+                }}
+                title={`${point.sprint_name}: ${point.completed_points} points across ${point.completed_count} items`}
+              />
+              <span className="text-base-content/40 max-w-full truncate text-[10px]">
+                {point.sprint_name}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BurndownChart({ points }: { points: Dashboard['burndown'] }) {
+  if (points.length < 2) return null;
+  const width = 560;
+  const height = 140;
+  const max = Math.max(...points.map((point) => point.open_points), 1);
+  const step = width / (points.length - 1);
+  const coordinates = points
+    .map(
+      (point, index) =>
+        `${index * step},${height - (point.open_points / max) * (height - 12)}`
+    )
+    .join(' ');
+  return (
+    <div className="card bg-base-100">
+      <div className="card-body p-5">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-semibold">Open points burndown</h3>
+            <p className="text-base-content/50 text-xs">Last 30 days</p>
+          </div>
+          <span className="text-base-content/60 text-2xl font-semibold tabular-nums">
+            {points[points.length - 1]?.open_points ?? 0}
+          </span>
+        </div>
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="mt-3 h-32 w-full"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="Open points over the last 30 days">
+          <polyline
+            points={coordinates}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            className="text-primary"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      </div>
+    </div>
+  );
+}
+
 function Metric({
   label,
   value,
@@ -144,6 +222,31 @@ export default function DashboardView({
           icon={<PiWarning className="size-5" />}
         />
       </div>
+
+      {dashboard.velocity.length || dashboard.burndown.length > 1 ? (
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <VelocityChart points={dashboard.velocity} />
+          <div className="space-y-4">
+            <BurndownChart points={dashboard.burndown} />
+            {dashboard.avg_cycle_days > 0 ? (
+              <div className="card bg-base-100">
+                <div className="card-body flex-row items-center justify-between p-5">
+                  <div>
+                    <h3 className="text-sm font-semibold">Average cycle time</h3>
+                    <p className="text-base-content/50 text-xs">
+                      Creation to completion, completed items
+                    </p>
+                  </div>
+                  <span className="text-2xl font-semibold tabular-nums">
+                    {dashboard.avg_cycle_days}
+                    <span className="text-base-content/50 ml-1 text-sm font-normal">days</span>
+                  </span>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.5fr_1fr]">
         <section className="space-y-4">

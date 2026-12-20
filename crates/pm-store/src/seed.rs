@@ -293,6 +293,7 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
                 start_date: None,
                 due_date,
                 labels,
+                recurrence: "none".into(),
             },
         )?;
         if first_task_id.is_empty() {
@@ -313,10 +314,51 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
         &first_task_id,
         &CreateCommentRequest {
             author_id: Some(grace.id.clone()),
-            body: "Schema migrated cleanly. Next step is validating API behavior end to end."
-                .into(),
+            body:
+                "Schema migrated cleanly. @Ada Lovelace can you validate API behavior end to end?"
+                    .into(),
         },
     )?;
+
+    let weekly = tasks::create_task(
+        conn,
+        &CreateTaskRequest {
+            project_id: launch.id.clone(),
+            title: "Publish weekly release notes digest".into(),
+            description: "Recurring community communication for every release week.".into(),
+            status: "todo".into(),
+            priority: "low".into(),
+            kind: "chore".into(),
+            sprint_id: None,
+            parent_id: None,
+            assignee_id: Some(grace.id.clone()),
+            reporter_id: Some(ada.id.clone()),
+            estimate: 1.0,
+            start_date: None,
+            due_date: Some(date_in(7)),
+            labels: vec![release.id.clone()],
+            recurrence: "weekly".into(),
+        },
+    )?;
+    crate::milestones::create_milestone(
+        conn,
+        &pm_core::CreateMilestoneRequest {
+            project_id: launch.id.clone(),
+            name: "Public beta".into(),
+            date: date_in(60),
+            color: "#f59e0b".into(),
+        },
+    )?;
+    crate::milestones::create_milestone(
+        conn,
+        &pm_core::CreateMilestoneRequest {
+            project_id: platform.id.clone(),
+            name: "Schema freeze".into(),
+            date: date_in(21),
+            color: "#2563eb".into(),
+        },
+    )?;
+    crate::dependencies::add_dependency(conn, &weekly.id, &first_task_id)?;
     activity::record_activity(
         conn,
         None,

@@ -9,6 +9,7 @@ pub enum AppError {
     Conflict(String),
     Unauthorized(String),
     Forbidden(String),
+    TooManyRequests(String),
     Internal(String),
 }
 
@@ -20,6 +21,7 @@ impl std::fmt::Display for AppError {
             | AppError::Conflict(message)
             | AppError::Unauthorized(message)
             | AppError::Forbidden(message)
+            | AppError::TooManyRequests(message)
             | AppError::Internal(message) => message,
         };
         write!(f, "{message}")
@@ -36,6 +38,7 @@ impl IntoResponse for AppError {
             AppError::Conflict(message) => (StatusCode::CONFLICT, message),
             AppError::Unauthorized(message) => (StatusCode::UNAUTHORIZED, message),
             AppError::Forbidden(message) => (StatusCode::FORBIDDEN, message),
+            AppError::TooManyRequests(message) => (StatusCode::TOO_MANY_REQUESTS, message),
             AppError::Internal(message) => (StatusCode::INTERNAL_SERVER_ERROR, message),
         };
         (code, Json(serde_json::json!({ "error": message }))).into_response()

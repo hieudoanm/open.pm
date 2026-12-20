@@ -395,3 +395,146 @@ Optional query parameters:
 - `limit` (1–500, default 100)
 
 Returns mutation events in reverse chronological order.
+
+## Task dependencies
+
+Dependencies are directed: a blocker blocks a blocked task. Cycles (including
+transitive ones) are rejected with `409 Conflict`; self-dependencies and missing
+tasks are rejected with `400`/`404`.
+
+```text
+GET    /api/tasks/{id}/dependencies
+POST   /api/tasks/{id}/dependencies        { "blocker_id": "<task id>" }
+DELETE /api/tasks/{id}/dependencies/{blocker_id}
+```
+
+`GET` returns `{ "blockers": [Task…], "blocking": [Task…] }` — tasks blocking
+this one and tasks this one blocks.
+
+## Watchers
+
+```text
+GET    /api/tasks/{id}/watchers            → { "watchers": ["<member id>"], "watching": false }
+POST   /api/tasks/{id}/watchers            { "member_id": "<member id>" }
+DELETE /api/tasks/{id}/watchers/{member_id}
+```
+
+`watching` reflects whether the caller's linked member watches the task.
+Assignees and mentioned members are auto-watched; watchers receive
+notifications for updates and new comments.
+
+## Notifications
+
+```text
+GET    /api/notifications[?unread=true&limit=50]   → { "notifications": […], "unread_count": 3 }
+POST   /api/notifications/{id}/read
+POST   /api/notifications/read-all
+```
+
+Notifications are scoped to the caller's linked member. Kinds: `assignment`,
+`mention`, `comment`, `update`. Actors never notify themselves.
+
+## Comment editing
+
+```text
+PATCH  /api/comments/{id}    { "body": "updated text" }
+```
+
+Authors (by linked member) and admins can edit; responses include `updated_at`
+after the first edit. Markdown is rendered in the UI and `@Member Name`
+mentions notify the mentioned member.
+
+## Milestones
+
+```text
+GET    /api/milestones[?project_id=…]
+POST   /api/milestones       { "project_id", "name", "date": "YYYY-MM-DD", "color" }
+PATCH  /api/milestones/{id}
+DELETE /api/milestones/{id}
+```
+
+Milestones are project-scoped date markers rendered as diamonds on the roadmap
+timeline. Members and admins can manage them.
+
+## Saved views
+
+```text
+GET    /api/views
+POST   /api/views            { "name", "view": "table", "filters": { "status": "todo" } }
+PATCH  /api/views/{id}
+DELETE /api/views/{id}
+```
+
+Views are private to their owner; other users cannot update or delete them
+(`403`).
+
+## API tokens
+
+```text
+GET    /api/auth/tokens
+POST   /api/auth/tokens      { "name": "ci pipeline" } → { "token": {…}, "secret": "opm_…" }
+DELETE /api/auth/tokens/{id}
+```
+
+The plaintext secret is returned exactly once at creation. Tokens authenticate
+as `Authorization: Bearer opm_…` with the owning user's role; `last_used_at` is
+updated on use, and revocation takes effect immediately.
+
+## Webhooks (admin)
+
+```text
+GET    /api/webhooks
+POST   /api/webhooks         { "url": "https://…", "secret": "optional", "events": "*" }
+PATCH  /api/webhooks/{id}    { "active": false, "events": "tasks.*", … }
+DELETE /api/webhooks/{id}
+GET    /api/webhooks/{id}/deliveries
+POST   /api/webhooks/{id}/test
+```
+
+Every successful mutation emits `{resource}.{action}` events such as
+`tasks.created` or `comments.updated`. The `events` filter accepts `*`, exact
+events, comma-separated lists, or `prefix.*` wildcards. Payloads are posted as
+JSON with an `x-openpm-event` header; when a secret is configured the body is
+signed with HMAC-SHA256 in `x-openpm-signature` (`sha256=<hex>`). Delivery
+outcomes (status plus response detail or transport error) are recorded for the
+delivery history. Test deliveries target only that webhook and bypass both the
+event filter and active state so receivers can be verified before enabling
+them. Secrets are write-only: API responses mask them.
+
+## Workspace import (admin)
+
+```text
+POST   /api/import           body: a workspace export JSON document
+```
+
+Restores projects, members, sprints, labels, tasks, comments, dependencies,
+milestones, attachments metadata and settings from an export. Import requires
+an **empty** workspace (no existing projects or tasks) and returns `409`
+otherwise; exports with a newer unsupported `schema_version` are rejected with
+`400`. The operation never deletes existing data.
+
+## Dashboard analytics
+
+`GET /api/dashboard` additionally returns:
+
+- `velocity` — completed points per sprint
+  (`{ sprint_id, sprint_name, completed_points, completed_count }`)
+- `burndown` — 30 daily points of reconstructed open work
+  (`{ date, open_points, open_count }`), derived from creation and completion
+  timestamps
+- `avg_cycle_days` — mean creation-to-completion time for completed tasks
+
+## Single sign-on (OIDC)
+
+```text
+GET    /api/auth/oidc/config     → { "enabled": true, "label": "SSO" }   (public)
+GET    /api/auth/oidc/login      → 307 redirect to the provider          (public)
+GET    /api/auth/oidc/callback   → establishes a session, redirects to / (public)
+```
+
+Configured with `PM_OIDC_ISSUER` and `PM_OIDC_CLIENT_ID`. Implements the
+authorization code flow with PKCE (S256); the client secret is optional for
+public clients. ID tokens are validated against the provider JWKS for
+signature, issuer, audience, expiry and nonce. First sign-in auto-provisions a
+member-linked user with `PM_OIDC_DEFAULT_ROLE` (default `viewer`); subsequent
+sign-ins reuse the account. States are single-use and expire after ten minutes.

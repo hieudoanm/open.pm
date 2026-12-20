@@ -7,8 +7,9 @@ use pm_core::{
 use rusqlite::Connection;
 
 use crate::{
-    activity, attachments, auth, dashboard, export, members, migrate_db, projects, seed, tasks,
-    taxonomy,
+    activity, attachments, auth, dashboard, dependencies, export, import, importers, members,
+    migrate_db, milestones, notifications, projects, saved_views, seed, tasks, taxonomy, tokens,
+    watchers, webhooks,
 };
 
 fn connection() -> Connection {
@@ -76,6 +77,7 @@ fn task_request(project_id: &str, title: &str) -> CreateTaskRequest {
         start_date: Some("2026-01-02".into()),
         due_date: Some("2999-01-20".into()),
         labels: vec![],
+        recurrence: "none".into(),
     }
 }
 
@@ -130,6 +132,7 @@ fn empty_task_update() -> UpdateTaskRequest {
         start_date: None,
         due_date: None,
         labels: None,
+        recurrence: None,
     }
 }
 
@@ -494,6 +497,7 @@ fn task_lifecycle_filters_labels_moves_and_completion_work() {
         due_date: Some(Some("2026-03-01".into())),
         labels: Some(vec![]),
         project_id: Some(project.id.clone()),
+        recurrence: None,
     };
     let updated = tasks::update_task(&conn, &first.id, &update)
         .expect("update task")
@@ -906,4 +910,532 @@ fn attachment_metadata_crud_validation_and_export_work() {
             .expect("all")
             .is_empty()
     );
+}
+
+#[test]
+fn dependencies_enforce_cycles_and_cascade() {
+    let conn = connection();
+    let (_member, project) = fixture(&conn);
+    let alpha = tasks::create_task(&conn, &task_request(&project.id, "Alpha")).expect("alpha");
+    let beta = tasks::create_task(&conn, &task_request(&project.id, "Beta")).expect("beta");
+    let gamma = tasks::create_task(&conn, &task_request(&project.id, "Gamma")).expect("gamma");
+
+    dependencies::add_dependency(&conn, &alpha.id, &beta.id).expect("alpha blocks beta");
+    dependencies::add_dependency(&conn, &beta.id, &gamma.id).expect("beta blocks gamma");
+
+    let blockers = dependencies::list_blockers(&conn, &gamma.id).expect("blockers");
+    assert_eq!(blockers.len(), 1);
+    assert_eq!(blockers[0].id, beta.id);
+    let blocking = dependencies::list_blocked(&conn, &alpha.id).expect("blocking");
+    assert_eq!(blocking[0].id, beta.id);
+
+    assert!(matches!(
+        dependencies::add_dependency(&conn, &gamma.id, &alpha.id),
+        Err(AppError::Conflict(_))
+    ));
+    assert!(matches!(
+        dependencies::add_dependency(&conn, &alpha.id, &alpha.id),
+        Err(AppError::BadRequest(_))
+    ));
+    assert!(matches!(
+        dependencies::add_dependency(&conn, "missing", &alpha.id),
+        Err(AppError::NotFound(_))
+    ));
+
+    assert!(
+        !dependencies::list_all_dependencies(&conn)
+            .expect("all")
+            .is_empty()
+    );
+    assert!(dependencies::remove_dependency(&conn, &alpha.id, &beta.id).expect("remove"));
+    assert!(!dependencies::remove_dependency(&conn, &alpha.id, &beta.id).expect("remove missing"));
+}
+
+#[test]
+fn watchers_notifications_and_mentions_work() {
+    let conn = connection();
+    let (member, project) = fixture(&conn);
+    let task = tasks::create_task(&conn, &task_request(&project.id, "Watched")).expect("task");
+
+    watchers::watch(&conn, &task.id, &member.id).expect("watch");
+    watchers::watch(&conn, &task.id, &member.id).expect("watch idempotent");
+    assert_eq!(
+        watchers::list_watchers(&conn, &task.id).expect("list"),
+        vec![member.id.clone()]
+    );
+    assert_eq!(watchers::list_all_watchers(&conn).expect("all").len(), 1);
+    assert!(watchers::unwatch(&conn, &task.id, &member.id).expect("unwatch"));
+    assert!(!watchers::unwatch(&conn, &task.id, &member.id).expect("unwatch missing"));
+
+    let mentioned =
+        watchers::mentioned_member_ids(&conn, "ping @Ada Lovelace thanks").expect("mention");
+    assert!(mentioned.contains(&member.id));
+
+    let notification =
+        notifications::create_notification(&conn, &member.id, Some(&task.id), "mention", "hello")
+            .expect("create notification");
+    assert_eq!(
+        notifications::unread_count(&conn, &member.id).expect("count"),
+        1
+    );
+    let list = notifications::list_notifications(&conn, &member.id, true, 10).expect("list");
+    assert_eq!(list.len(), 1);
+    assert!(notifications::mark_read(&conn, &notification.id, &member.id).expect("mark"));
+    assert_eq!(
+        notifications::unread_count(&conn, &member.id).expect("count"),
+        0
+    );
+    assert!(notifications::mark_all_read(&conn, &member.id).expect("all") == 0);
+}
+
+#[test]
+fn milestones_crud_and_validation() {
+    let conn = connection();
+    let (_member, project) = fixture(&conn);
+    let milestone = milestones::create_milestone(
+        &conn,
+        &pm_core::CreateMilestoneRequest {
+            project_id: project.id.clone(),
+            name: "Beta release".into(),
+            date: "2026-03-01".into(),
+            color: "#f59e0b".into(),
+        },
+    )
+    .expect("create milestone");
+    assert_eq!(
+        milestones::list_milestones(&conn, Some(&project.id))
+            .expect("list")
+            .len(),
+        1
+    );
+    assert_eq!(
+        milestones::list_milestones(&conn, None).expect("all").len(),
+        1
+    );
+
+    let updated = milestones::update_milestone(
+        &conn,
+        &milestone.id,
+        &pm_core::UpdateMilestoneRequest {
+            name: Some("GA".into()),
+            date: Some("2026-04-01".into()),
+            color: None,
+        },
+    )
+    .expect("update")
+    .expect("milestone");
+    assert_eq!(updated.name, "GA");
+    assert!(matches!(
+        milestones::update_milestone(
+            &conn,
+            &milestone.id,
+            &pm_core::UpdateMilestoneRequest {
+                name: Some(" ".into()),
+                date: None,
+                color: None,
+            },
+        ),
+        Err(AppError::BadRequest(_))
+    ));
+    assert!(
+        milestones::update_milestone(
+            &conn,
+            "missing",
+            &pm_core::UpdateMilestoneRequest {
+                name: None,
+                date: None,
+                color: None,
+            },
+        )
+        .expect("missing")
+        .is_none()
+    );
+    assert!(milestones::delete_milestone(&conn, &milestone.id).expect("delete"));
+    assert!(matches!(
+        milestones::create_milestone(
+            &conn,
+            &pm_core::CreateMilestoneRequest {
+                project_id: project.id.clone(),
+                name: "".into(),
+                date: "2026-01-01".into(),
+                color: "#000000".into(),
+            },
+        ),
+        Err(AppError::BadRequest(_))
+    ));
+}
+
+#[test]
+fn saved_views_are_scoped_to_their_owner() {
+    let conn = connection();
+    let password = bcrypt_hash();
+    let user = auth::create_user(
+        &conn,
+        "Owner",
+        "owner@example.com",
+        &password,
+        "member",
+        None,
+    )
+    .expect("user");
+    let other = auth::create_user(
+        &conn,
+        "Other",
+        "other@example.com",
+        &password,
+        "member",
+        None,
+    )
+    .expect("other");
+
+    let view = saved_views::create_saved_view(
+        &conn,
+        &user.id,
+        &pm_core::CreateSavedViewRequest {
+            name: "My bugs".into(),
+            view: "table".into(),
+            filters: serde_json::json!({ "status": "todo" }),
+        },
+    )
+    .expect("create view");
+    assert_eq!(
+        saved_views::list_saved_views(&conn, &user.id)
+            .expect("list")
+            .len(),
+        1
+    );
+    assert!(
+        saved_views::list_saved_views(&conn, &other.id)
+            .expect("other list")
+            .is_empty()
+    );
+
+    let updated = saved_views::update_saved_view(
+        &conn,
+        &view.id,
+        &user.id,
+        &pm_core::UpdateSavedViewRequest {
+            name: Some("Renamed".into()),
+            filters: None,
+        },
+    )
+    .expect("update")
+    .expect("view");
+    assert_eq!(updated.name, "Renamed");
+    assert!(matches!(
+        saved_views::update_saved_view(
+            &conn,
+            &view.id,
+            &other.id,
+            &pm_core::UpdateSavedViewRequest {
+                name: Some("Hijack".into()),
+                filters: None,
+            },
+        ),
+        Err(AppError::Forbidden(_))
+    ));
+    assert!(!saved_views::delete_saved_view(&conn, &view.id, &other.id).expect("wrong owner"));
+    assert!(saved_views::delete_saved_view(&conn, &view.id, &user.id).expect("delete"));
+}
+
+fn bcrypt_hash() -> String {
+    // The store never verifies passwords; any verifier-shaped string works here.
+    "$2b$04$0123456789abcdefghijklmnopqrstuu".to_string()
+}
+
+#[test]
+fn api_tokens_authenticate_and_revoke() {
+    let conn = connection();
+    let user = auth::create_user(
+        &conn,
+        "Token User",
+        "token@example.com",
+        &bcrypt_hash(),
+        "admin",
+        None,
+    )
+    .expect("user");
+    let created = tokens::create_token(&conn, &user.id, "ci token").expect("create token");
+    assert!(created.secret.starts_with("opm_"));
+    assert!(created.token.token_prefix.len() >= 8);
+
+    let authenticated = tokens::user_for_token(&conn, &created.secret)
+        .expect("lookup")
+        .expect("user");
+    assert_eq!(authenticated.id, user.id);
+    assert!(
+        tokens::user_for_token(&conn, "opm_wrong")
+            .expect("wrong")
+            .is_none()
+    );
+    assert!(
+        tokens::user_for_token(&conn, "not-a-token")
+            .expect("foreign")
+            .is_none()
+    );
+
+    let listed = tokens::list_tokens(&conn, &user.id).expect("list");
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].last_used_at.is_some());
+
+    assert!(tokens::revoke_token(&conn, &created.token.id, &user.id).expect("revoke"));
+    assert!(
+        tokens::user_for_token(&conn, &created.secret)
+            .expect("revoked")
+            .is_none()
+    );
+    assert!(matches!(
+        tokens::create_token(&conn, &user.id, "  "),
+        Err(AppError::BadRequest(_))
+    ));
+}
+
+#[test]
+fn webhooks_crud_deliveries_and_validation() {
+    let conn = connection();
+    let webhook = webhooks::create_webhook(
+        &conn,
+        &pm_core::CreateWebhookRequest {
+            url: "https://example.com/hook".into(),
+            secret: "shh".into(),
+            events: "*".into(),
+            active: true,
+        },
+    )
+    .expect("create webhook");
+    assert!(matches!(
+        webhooks::create_webhook(
+            &conn,
+            &pm_core::CreateWebhookRequest {
+                url: "ftp://nope".into(),
+                secret: "".into(),
+                events: "*".into(),
+                active: true,
+            },
+        ),
+        Err(AppError::BadRequest(_))
+    ));
+    assert_eq!(webhooks::list_webhooks(&conn).expect("list").len(), 1);
+    assert_eq!(
+        webhooks::list_active_webhooks(&conn).expect("active").len(),
+        1
+    );
+
+    let updated = webhooks::update_webhook(
+        &conn,
+        &webhook.id,
+        &pm_core::UpdateWebhookRequest {
+            url: None,
+            secret: None,
+            events: Some("tasks.*".into()),
+            active: Some(false),
+        },
+    )
+    .expect("update")
+    .expect("webhook");
+    assert!(!updated.active);
+    assert!(
+        webhooks::list_active_webhooks(&conn)
+            .expect("active")
+            .is_empty()
+    );
+    assert!(matches!(
+        webhooks::update_webhook(
+            &conn,
+            &webhook.id,
+            &pm_core::UpdateWebhookRequest {
+                url: Some("nope".into()),
+                secret: None,
+                events: None,
+                active: None,
+            },
+        ),
+        Err(AppError::BadRequest(_))
+    ));
+    assert!(
+        webhooks::update_webhook(
+            &conn,
+            "missing",
+            &pm_core::UpdateWebhookRequest {
+                url: None,
+                secret: None,
+                events: None,
+                active: None,
+            },
+        )
+        .expect("missing")
+        .is_none()
+    );
+
+    webhooks::record_delivery(&conn, &webhook.id, "tasks.created", "delivered", "200")
+        .expect("record");
+    let deliveries = webhooks::list_deliveries(&conn, &webhook.id, 10).expect("deliveries");
+    assert_eq!(deliveries.len(), 1);
+    assert_eq!(deliveries[0].status, "delivered");
+
+    assert!(webhooks::delete_webhook(&conn, &webhook.id).expect("delete"));
+    assert!(!webhooks::delete_webhook(&conn, &webhook.id).expect("missing"));
+}
+
+#[test]
+fn recurring_tasks_spawn_next_instance_with_shifted_dates() {
+    let conn = connection();
+    let (_member, project) = fixture(&conn);
+    let mut request = task_request(&project.id, "Weekly report");
+    request.recurrence = "weekly".into();
+    request.due_date = Some("2026-01-08".into());
+    let mut task = tasks::create_task(&conn, &request).expect("recurring task");
+    assert_eq!(task.recurrence, "weekly");
+    task.status = "done".to_string();
+    task.completed_at = Some(crate::now());
+
+    let next = tasks::spawn_recurrence(&conn, &task)
+        .expect("spawn")
+        .expect("next instance");
+    assert_eq!(next.status, "backlog");
+    assert_eq!(next.due_date.as_deref(), Some("2026-01-15"));
+    assert_eq!(next.recurrence, "weekly");
+    assert_eq!(next.recurrence_of.as_deref(), Some(task.id.as_str()));
+
+    let mut plain = tasks::create_task(&conn, &task_request(&project.id, "Plain")).expect("plain");
+    plain.status = "done".to_string();
+    assert!(
+        tasks::spawn_recurrence(&conn, &plain)
+            .expect("no spawn")
+            .is_none()
+    );
+}
+
+#[test]
+fn importers_parse_csv_github_and_jira() {
+    let csv = "title,description,status,priority,estimate,due_date\nWrite docs,Document it,todo,high,3,2026-02-01\n\"Quoted, comma\",desc,in progress,urgent,1,\n";
+    let tasks = importers::tasks_from_csv(csv, "p1").expect("csv");
+    assert_eq!(tasks.len(), 2);
+    assert_eq!(tasks[0].title, "Write docs");
+    assert_eq!(tasks[0].estimate, 3.0);
+    assert_eq!(tasks[1].title, "Quoted, comma");
+    assert_eq!(tasks[1].status, "in_progress");
+    assert!(importers::tasks_from_csv("name\nonly names", "p1").is_err());
+    assert!(importers::tasks_from_csv("", "p1").is_err());
+
+    let github = serde_json::json!([
+        { "title": "Bug in parser", "body": "details", "state": "open", "labels": [{ "name": "bug" }] },
+        { "title": "Done item", "body": "", "state": "closed", "labels": [] },
+        { "title": "PR skip", "pull_request": {}, "state": "open" }
+    ])
+    .to_string();
+    let tasks = importers::tasks_from_github(&github, "p1").expect("github");
+    assert_eq!(tasks.len(), 2);
+    assert_eq!(tasks[0].kind, "bug");
+    assert_eq!(tasks[1].status, "done");
+    assert!(importers::tasks_from_github("not json", "p1").is_err());
+
+    let jira = serde_json::json!({
+        "issues": [
+            {
+                "key": "ABC-1",
+                "fields": {
+                    "summary": "Jira ticket",
+                    "description": "desc",
+                    "status": { "name": "In Progress" },
+                    "priority": { "name": "Highest" },
+                    "issuetype": { "name": "Story" },
+                    "duedate": "2026-03-05"
+                }
+            }
+        ]
+    })
+    .to_string();
+    let tasks = importers::tasks_from_jira(&jira, "p1").expect("jira");
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].status, "in_progress");
+    assert_eq!(tasks[0].priority, "urgent");
+    assert_eq!(tasks[0].kind, "story");
+    assert_eq!(tasks[0].due_date.as_deref(), Some("2026-03-05"));
+    assert!(importers::tasks_from_jira("{}", "p1").is_err());
+}
+
+#[test]
+fn import_restores_export_roundtrip_and_rejects_conflicts() {
+    let conn = connection();
+    seed::seed_if_empty(&conn).expect("seed");
+    let exported = export::export_workspace(&conn).expect("export");
+    assert_eq!(exported.schema_version, import::SUPPORTED_SCHEMA_VERSION);
+
+    let fresh = connection();
+    import::import_workspace(&fresh, &exported).expect("import");
+    let roundtrip = export::export_workspace(&fresh).expect("roundtrip export");
+    assert_eq!(roundtrip.projects.len(), exported.projects.len());
+    assert_eq!(roundtrip.tasks.len(), exported.tasks.len());
+    assert_eq!(roundtrip.comments.len(), exported.comments.len());
+
+    assert!(matches!(
+        import::import_workspace(&fresh, &exported),
+        Err(AppError::Conflict(_))
+    ));
+
+    let mut future = export::export_workspace(&conn).expect("export again");
+    future.schema_version = 99;
+    let empty = connection();
+    assert!(matches!(
+        import::import_workspace(&empty, &future),
+        Err(AppError::BadRequest(_))
+    ));
+}
+
+#[test]
+fn auth_events_record_and_count_failures() {
+    let conn = connection();
+    auth::record_auth_event(&conn, "x@example.com", "login.failed", "wrong password")
+        .expect("record");
+    auth::record_auth_event(&conn, "x@example.com", "login.success", "").expect("record success");
+    assert_eq!(
+        auth::recent_login_failures(&conn, "x@example.com", 15).expect("count"),
+        1
+    );
+    assert_eq!(auth::list_auth_events(&conn, 10).expect("list").len(), 2);
+}
+
+#[test]
+fn comment_edit_records_updated_timestamp() {
+    let conn = connection();
+    let (_member, project) = fixture(&conn);
+    let task = tasks::create_task(&conn, &task_request(&project.id, "Comments")).expect("task");
+    let comment = tasks::create_comment(
+        &conn,
+        &task.id,
+        &CreateCommentRequest {
+            author_id: None,
+            body: "original".into(),
+        },
+    )
+    .expect("comment");
+    assert!(comment.updated_at.is_none());
+    let edited = tasks::update_comment(&conn, &comment.id, "edited")
+        .expect("update")
+        .expect("comment");
+    assert_eq!(edited.body, "edited");
+    assert!(edited.updated_at.is_some());
+    assert!(matches!(
+        tasks::update_comment(&conn, &comment.id, "  "),
+        Err(AppError::BadRequest(_))
+    ));
+    assert!(
+        tasks::update_comment(&conn, "missing", "x")
+            .expect("missing")
+            .is_none()
+    );
+}
+
+#[test]
+fn dashboard_includes_velocity_burndown_and_cycle_time() {
+    let conn = connection();
+    seed::seed_if_empty(&conn).expect("seed");
+    let dash = dashboard::dashboard(&conn).expect("dashboard");
+    assert!(
+        !dash.velocity.is_empty(),
+        "seeded completed sprint work expected"
+    );
+    assert_eq!(dash.burndown.len(), 30);
+    assert!(dash.avg_cycle_days >= 0.0);
 }

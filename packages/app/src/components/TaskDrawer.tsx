@@ -2,19 +2,24 @@
 
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import {
+  PiArrowsDownUp,
   PiCalendarBlank,
   PiChatCircleText,
   PiDownloadSimple,
+  PiEye,
   PiPaperclip,
   PiPencilSimple,
+  PiRepeat,
   PiTrash,
   PiX,
 } from 'react-icons/pi';
 
 import { API_URL, api, post, remove } from '@/lib/api';
+import { renderMarkdown } from '@/lib/markdown';
 import type {
   Attachment,
   Comment,
+  DependencyGraph,
   Label,
   Member,
   Project,
@@ -22,6 +27,7 @@ import type {
   Task,
   UpdateTaskInput,
   User,
+  WatcherState,
 } from '@/lib/types';
 import {
   formatDate,
@@ -36,6 +42,7 @@ import { Avatar, PriorityBadge, StatusBadge } from './ui';
 
 export default function TaskDrawer({
   task,
+  tasks,
   project,
   sprint,
   members,
@@ -49,6 +56,7 @@ export default function TaskDrawer({
   canWrite,
 }: {
   task: Task;
+  tasks: Task[];
   project?: Project;
   sprint?: Sprint;
   members: Member[];
@@ -72,6 +80,12 @@ export default function TaskDrawer({
   const [loadingAttachments, setLoadingAttachments] = useState(true);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [dependencies, setDependencies] = useState<DependencyGraph | null>(null);
+  const [dependencyError, setDependencyError] = useState<string | null>(null);
+  const [blockerPicker, setBlockerPicker] = useState('');
+  const [watchers, setWatchers] = useState<WatcherState | null>(null);
+  const [editingComment, setEditingComment] = useState<string | null>(null);
+  const [editBody, setEditBody] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -91,6 +105,16 @@ export default function TaskDrawer({
         .finally(() => {
           if (!cancelled) setLoadingComments(false);
         });
+      api<DependencyGraph>(`/api/tasks/${task.id}/dependencies`)
+        .then((graph) => {
+          if (!cancelled) setDependencies(graph);
+        })
+        .catch(() => undefined);
+      api<WatcherState>(`/api/tasks/${task.id}/watchers`)
+        .then((state) => {
+          if (!cancelled) setWatchers(state);
+        })
+        .catch(() => undefined);
       api<Attachment[]>(`/api/tasks/${task.id}/attachments`)
         .then((items) => {
           if (!cancelled) setAttachments(items);
@@ -171,6 +195,58 @@ export default function TaskDrawer({
     }
   }
 
+  async function addBlocker() {
+    if (!blockerPicker || !canWrite) return;
+    try {
+      await post(`/api/tasks/${task.id}/dependencies`, { blocker_id: blockerPicker });
+      setDependencies(await api<DependencyGraph>(`/api/tasks/${task.id}/dependencies`));
+      setBlockerPicker('');
+      setDependencyError(null);
+      await onChanged();
+    } catch (cause) {
+      setDependencyError(
+        cause instanceof Error ? cause.message : 'Unable to add dependency'
+      );
+    }
+  }
+
+  async function removeBlocker(blockerId: string) {
+    if (!canWrite) return;
+    await remove(`/api/tasks/${task.id}/dependencies/${blockerId}`);
+    setDependencies(await api<DependencyGraph>(`/api/tasks/${task.id}/dependencies`));
+    await onChanged();
+  }
+
+  async function toggleWatch() {
+    if (!currentUser.member_id) return;
+    const state: WatcherState | undefined = watchers ?? undefined;
+    if (state?.watching) {
+      await remove(`/api/tasks/${task.id}/watchers/${currentUser.member_id}`);
+    } else {
+      await post(`/api/tasks/${task.id}/watchers`, { member_id: currentUser.member_id });
+    }
+    setWatchers(await api<WatcherState>(`/api/tasks/${task.id}/watchers`));
+  }
+
+  async function saveEditedComment(commentId: string) {
+    if (!editBody.trim()) return;
+    try {
+      const updated = await api<Comment>(`/api/comments/${commentId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body: editBody }),
+      });
+      setComments((items) =>
+        items.map((item) => (item.id === commentId ? updated : item))
+      );
+      setEditingComment(null);
+      setCommentError(null);
+    } catch (cause) {
+      setCommentError(
+        cause instanceof Error ? cause.message : 'Unable to edit comment'
+      );
+    }
+  }
+
   function formatBytes(bytes: number): string {
     if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
     if (bytes >= 1024) return `${Math.ceil(bytes / 1024)} KiB`;
@@ -204,12 +280,26 @@ export default function TaskDrawer({
                 {isOverdue(task) ? (
                   <span className="badge badge-error badge-sm">overdue</span>
                 ) : null}
+                {task.recurrence && task.recurrence !== 'none' ? (
+                  <span className="badge badge-outline badge-sm gap-1">
+                    <PiRepeat /> {task.recurrence}
+                  </span>
+                ) : null}
               </div>
               <h1 className="mt-2 text-2xl leading-tight font-semibold">
                 {task.title}
               </h1>
             </div>
             <div className="flex shrink-0 gap-1">
+              {currentUser.member_id ? (
+                <button
+                  className={`btn btn-sm btn-circle btn-ghost ${watchers?.watching ? 'text-primary' : ''}`}
+                  aria-label={watchers?.watching ? 'Stop watching' : 'Watch task'}
+                  title={watchers?.watching ? 'Stop watching' : 'Watch task'}
+                  onClick={() => void toggleWatch()}>
+                  <PiEye />
+                </button>
+              ) : null}
               {canWrite ? (
                 <>
                   <button
@@ -296,6 +386,92 @@ export default function TaskDrawer({
               </div>
             </section>
             <section>
+              <div className="flex items-center gap-2">
+                <PiArrowsDownUp className="text-base-content/50 size-4" />
+                <h2 className="text-base-content/70 text-sm font-semibold">
+                  Dependencies
+                </h2>
+              </div>
+              <div className="mt-3 space-y-2">
+                {(dependencies?.blockers?.length ?? 0) ? (
+                  <div>
+                    <p className="text-base-content/45 mb-1 text-xs font-medium uppercase">
+                      Blocked by
+                    </p>
+                    {(dependencies?.blockers ?? []).map((blocker) => (
+                      <div
+                        key={blocker.id}
+                        className="rounded-box bg-base-200/70 mb-1 flex items-center justify-between gap-2 px-3 py-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <StatusBadge status={blocker.status} />
+                          <span className="truncate text-sm">{blocker.title}</span>
+                        </div>
+                        {canWrite ? (
+                          <button
+                            className="btn btn-xs btn-circle btn-ghost text-error"
+                            aria-label={`Remove blocker ${blocker.title}`}
+                            onClick={() => void removeBlocker(blocker.id)}>
+                            <PiX />
+                          </button>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {(dependencies?.blocking?.length ?? 0) ? (
+                  <div>
+                    <p className="text-base-content/45 mb-1 text-xs font-medium uppercase">
+                      Blocking
+                    </p>
+                    {(dependencies?.blocking ?? []).map((blocked) => (
+                      <div
+                        key={blocked.id}
+                        className="rounded-box bg-base-200/70 mb-1 flex items-center gap-2 px-3 py-2">
+                        <StatusBadge status={blocked.status} />
+                        <span className="truncate text-sm">{blocked.title}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {!(dependencies?.blockers?.length ?? 0) && !(dependencies?.blocking?.length ?? 0) ? (
+                  <p className="text-base-content/45 text-sm">No dependencies.</p>
+                ) : null}
+                {canWrite ? (
+                  <div className="flex gap-2">
+                    <select
+                      className="select select-bordered select-sm flex-1"
+                      value={blockerPicker}
+                      aria-label="Add blocking task"
+                      onChange={(event) => setBlockerPicker(event.target.value)}>
+                      <option value="">Add a blocking task…</option>
+                      {tasks
+                        .filter(
+                          (candidate) =>
+                            candidate.id !== task.id &&
+                            !(dependencies?.blockers ?? []).some(
+                              (blocker) => blocker.id === candidate.id
+                            )
+                        )
+                        .map((candidate) => (
+                          <option key={candidate.id} value={candidate.id}>
+                            {candidate.title}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      className="btn btn-sm btn-outline"
+                      disabled={!blockerPicker}
+                      onClick={() => void addBlocker()}>
+                      Add
+                    </button>
+                  </div>
+                ) : null}
+                {dependencyError ? (
+                  <p className="text-error text-sm">{dependencyError}</p>
+                ) : null}
+              </div>
+            </section>
+            <section>
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <PiPaperclip className="text-base-content/50 size-4" />
@@ -337,6 +513,20 @@ export default function TaskDrawer({
                     <div
                       key={attachment.id}
                       className="rounded-box bg-base-200/70 flex items-center justify-between gap-3 p-3">
+                      {attachment.content_type.startsWith('image/') ? (
+                        <a
+                          href={`${API_URL}/api/attachments/${attachment.id}/download`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="shrink-0">
+                          <img
+                            src={`${API_URL}/api/attachments/${attachment.id}/download`}
+                            alt={attachment.filename}
+                            className="size-12 rounded-box object-cover"
+                            loading="lazy"
+                          />
+                        </a>
+                      ) : null}
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium">
                           {attachment.filename}
@@ -390,12 +580,17 @@ export default function TaskDrawer({
                 ) : null}
                 {comments.map((comment) => {
                   const author = memberById(members, comment.author_id);
+                  const canEdit =
+                    canWrite &&
+                    comment.author_id !== null &&
+                    (currentUser.role === 'admin' ||
+                      comment.author_id === currentUser.member_id);
                   return (
                     <div
                       key={comment.id}
                       className="rounded-box bg-base-200/70 flex gap-3 p-3">
                       <Avatar member={author} size="size-7" />
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span className="font-semibold">
                             {author?.name ?? 'Unknown'}
@@ -403,10 +598,44 @@ export default function TaskDrawer({
                           <span className="text-base-content/40">
                             {formatDateTime(comment.created_at)}
                           </span>
+                          {comment.updated_at ? (
+                            <span className="text-base-content/35">(edited)</span>
+                          ) : null}
+                          {canEdit && editingComment !== comment.id ? (
+                            <button
+                              className="btn btn-xs btn-ghost"
+                              aria-label="Edit comment"
+                              onClick={() => {
+                                setEditingComment(comment.id);
+                                setEditBody(comment.body);
+                              }}>
+                              Edit
+                            </button>
+                          ) : null}
                         </div>
-                        <p className="mt-1 text-sm leading-6 whitespace-pre-wrap">
-                          {comment.body}
-                        </p>
+                        {editingComment === comment.id ? (
+                          <div className="mt-2 space-y-2">
+                            <textarea
+                              className="textarea textarea-bordered min-h-16 w-full"
+                              value={editBody}
+                              onChange={(event) => setEditBody(event.target.value)}
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                className="btn btn-xs btn-primary"
+                                onClick={() => void saveEditedComment(comment.id)}>
+                                Save
+                              </button>
+                              <button
+                                className="btn btn-xs btn-ghost"
+                                onClick={() => setEditingComment(null)}>
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="mt-1">{renderMarkdown(comment.body, members)}</div>
+                        )}
                       </div>
                     </div>
                   );
@@ -418,7 +647,7 @@ export default function TaskDrawer({
                   className="textarea textarea-bordered min-h-20 w-full"
                   value={body}
                   onChange={(event) => setBody(event.target.value)}
-                  placeholder="Write a comment, decision or status update"
+                  placeholder="Write a comment — markdown supported, @mention people to notify them"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <select
@@ -478,6 +707,24 @@ export default function TaskDrawer({
               <div>
                 <dt className="text-base-content/45 text-xs">Type</dt>
                 <dd className="mt-1 capitalize">{task.kind}</dd>
+              </div>
+              {task.recurrence && task.recurrence !== 'none' ? (
+                <div>
+                  <dt className="text-base-content/45 text-xs">Recurrence</dt>
+                  <dd className="mt-1 flex items-center gap-1 capitalize">
+                    <PiRepeat /> {task.recurrence}
+                  </dd>
+                </div>
+              ) : null}
+              <div>
+                <dt className="text-base-content/45 text-xs">Watchers</dt>
+                <dd className="mt-1">
+                  {(watchers?.watchers?.length ?? 0)
+                    ? (watchers?.watchers ?? [])
+                        .map((id) => memberById(members, id)?.name ?? 'Unknown')
+                        .join(', ')
+                    : 'None'}
+                </dd>
               </div>
               <div>
                 <dt className="text-base-content/45 text-xs">Estimate</dt>

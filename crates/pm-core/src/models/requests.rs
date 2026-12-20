@@ -130,6 +130,8 @@ pub struct CreateTaskRequest {
     pub due_date: Option<String>,
     #[serde(default)]
     pub labels: Vec<String>,
+    #[serde(default)]
+    pub recurrence: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -149,6 +151,7 @@ pub struct UpdateTaskRequest {
     pub start_date: Option<Option<String>>,
     pub due_date: Option<Option<String>>,
     pub labels: Option<Vec<String>>,
+    pub recurrence: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -219,4 +222,86 @@ pub struct ChangePasswordRequest {
 
 fn default_user_role() -> String {
     "member".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateCommentRequest {
+    pub body: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AddDependencyRequest {
+    pub blocker_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateMilestoneRequest {
+    pub project_id: String,
+    pub name: String,
+    pub date: String,
+    #[serde(default = "default_milestone_color")]
+    pub color: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateMilestoneRequest {
+    pub name: Option<String>,
+    pub date: Option<String>,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateSavedViewRequest {
+    pub name: String,
+    pub view: String,
+    #[serde(default)]
+    pub filters: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateSavedViewRequest {
+    pub name: Option<String>,
+    pub filters: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateApiTokenRequest {
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateWebhookRequest {
+    pub url: String,
+    #[serde(default)]
+    pub secret: String,
+    #[serde(default = "default_webhook_events")]
+    pub events: String,
+    #[serde(default = "default_true")]
+    pub active: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateWebhookRequest {
+    pub url: Option<String>,
+    pub secret: Option<String>,
+    pub events: Option<String>,
+    pub active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NotificationQuery {
+    pub unread: Option<bool>,
+    pub limit: Option<i64>,
+}
+
+fn default_milestone_color() -> String {
+    "#f59e0b".to_string()
+}
+
+fn default_webhook_events() -> String {
+    "*".to_string()
+}
+
+fn default_true() -> bool {
+    true
 }

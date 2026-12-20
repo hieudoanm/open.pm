@@ -250,3 +250,56 @@ pub fn delete_sessions_for_user(conn: &Connection, user_id: &str) -> Result<()> 
         .map_err(|error| internal("delete user sessions", error))?;
     Ok(())
 }
+
+pub fn record_auth_event(conn: &Connection, email: &str, kind: &str, detail: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO auth_events (id, email, kind, detail, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        rusqlite::params![
+            uuid::Uuid::new_v4().to_string(),
+            email,
+            kind,
+            detail,
+            crate::now()
+        ],
+    )
+    .map_err(|error| crate::write_error("record auth event", error))?;
+    Ok(())
+}
+
+/// Counts failed sign-in attempts for throttling. A small fixed window keeps
+/// the implementation simple while stopping password-spraying scripts.
+pub fn recent_login_failures(conn: &Connection, email: &str, minutes: i64) -> Result<i64> {
+    let cutoff = (chrono::Utc::now() - chrono::Duration::minutes(minutes))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    conn.query_row(
+        "SELECT COUNT(*) FROM auth_events WHERE email = ?1 AND kind = 'login.failed' AND created_at > ?2",
+        rusqlite::params![email, cutoff],
+        |row| row.get(0),
+    )
+    .map_err(|error| crate::internal("count login failures", error))
+}
+
+pub fn list_auth_events(conn: &Connection, limit: i64) -> Result<Vec<pm_core::AuthEvent>> {
+    let mut statement = conn
+        .prepare(
+            "SELECT id, email, kind, detail, created_at FROM auth_events
+             ORDER BY created_at DESC LIMIT ?1",
+        )
+        .map_err(|error| crate::internal("prepare auth events", error))?;
+    let rows = statement
+        .query_map(rusqlite::params![limit.clamp(1, 500)], |row| {
+            Ok(pm_core::AuthEvent {
+                id: row.get(0)?,
+                email: row.get(1)?,
+                kind: row.get(2)?,
+                detail: row.get(3)?,
+                created_at: row.get(4)?,
+            })
+        })
+        .map_err(|error| crate::internal("query auth events", error))?;
+    let mut result = Vec::new();
+    for row in rows {
+        result.push(row.map_err(|error| crate::internal("read auth events", error))?);
+    }
+    Ok(result)
+}

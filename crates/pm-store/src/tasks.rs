@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::{internal, now, write_error};
 
-const COLS: &str = "id, project_id, sprint_id, parent_id, title, description, status, priority, kind, assignee_id, reporter_id, estimate, position, start_date, due_date, created_at, updated_at, completed_at";
+const COLS: &str = "id, project_id, sprint_id, parent_id, title, description, status, priority, kind, assignee_id, reporter_id, estimate, position, start_date, due_date, recurrence, recurrence_of, created_at, updated_at, completed_at";
 
 fn row_to_task(row: &rusqlite::Row) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -27,9 +27,11 @@ fn row_to_task(row: &rusqlite::Row) -> rusqlite::Result<Task> {
         start_date: row.get(13)?,
         due_date: row.get(14)?,
         labels: Vec::new(),
-        created_at: row.get(15)?,
-        updated_at: row.get(16)?,
-        completed_at: row.get(17)?,
+        recurrence: row.get(15)?,
+        recurrence_of: row.get(16)?,
+        created_at: row.get(17)?,
+        updated_at: row.get(18)?,
+        completed_at: row.get(19)?,
     })
 }
 
@@ -77,8 +79,8 @@ fn replace_task_labels(conn: &Connection, task_id: &str, labels: &[String]) -> R
 fn insert_task(conn: &Connection, task: &Task) -> Result<()> {
     conn.execute(
         "INSERT INTO tasks (id, project_id, sprint_id, parent_id, title, description, status, priority, kind,
-         assignee_id, reporter_id, estimate, position, start_date, due_date, created_at, updated_at, completed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+         assignee_id, reporter_id, estimate, position, start_date, due_date, recurrence, recurrence_of, created_at, updated_at, completed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
         params![
             task.id,
             task.project_id,
@@ -95,6 +97,8 @@ fn insert_task(conn: &Connection, task: &Task) -> Result<()> {
             task.position,
             task.start_date,
             task.due_date,
+            task.recurrence,
+            task.recurrence_of,
             task.created_at,
             task.updated_at,
             task.completed_at
@@ -135,6 +139,8 @@ pub fn create_task(conn: &Connection, request: &CreateTaskRequest) -> Result<Tas
         start_date: request.start_date.clone(),
         due_date: request.due_date.clone(),
         labels: request.labels.clone(),
+        recurrence: normalize_recurrence(&request.recurrence),
+        recurrence_of: None,
         created_at: timestamp.clone(),
         updated_at: timestamp,
         completed_at: None,
@@ -250,12 +256,15 @@ pub fn update_task(
     if let Some(value) = &request.due_date {
         task.due_date = value.clone();
     }
+    if let Some(value) = &request.recurrence {
+        task.recurrence = normalize_recurrence(value);
+    }
     task.completed_at = completion_timestamp(&task.status, task.completed_at);
     task.updated_at = now();
     conn.execute(
         "UPDATE tasks SET project_id = ?2, sprint_id = ?3, parent_id = ?4, title = ?5, description = ?6,
          status = ?7, priority = ?8, kind = ?9, assignee_id = ?10, reporter_id = ?11, estimate = ?12,
-         position = ?13, start_date = ?14, due_date = ?15, updated_at = ?16, completed_at = ?17 WHERE id = ?1",
+         position = ?13, start_date = ?14, due_date = ?15, updated_at = ?16, completed_at = ?17, recurrence = ?18 WHERE id = ?1",
         params![
             task.id,
             task.project_id,
@@ -273,7 +282,8 @@ pub fn update_task(
             task.start_date,
             task.due_date,
             task.updated_at,
-            task.completed_at
+            task.completed_at,
+            task.recurrence
         ],
     )
     .map_err(|error| write_error("update task", error))?;
@@ -329,6 +339,7 @@ pub fn create_comment(
         author_id: request.author_id.clone(),
         body: request.body.trim().to_string(),
         created_at: now(),
+        updated_at: None,
     };
     conn.execute(
         "INSERT INTO comments (id, task_id, author_id, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -347,7 +358,7 @@ pub fn create_comment(
 pub fn list_comments(conn: &Connection, task_id: &str) -> Result<Vec<Comment>> {
     let mut statement = conn
         .prepare(
-            "SELECT id, task_id, author_id, body, created_at FROM comments
+            "SELECT id, task_id, author_id, body, created_at, updated_at FROM comments
              WHERE task_id = ?1 ORDER BY created_at",
         )
         .map_err(|error| internal("prepare comments", error))?;
@@ -359,6 +370,7 @@ pub fn list_comments(conn: &Connection, task_id: &str) -> Result<Vec<Comment>> {
                 author_id: row.get(2)?,
                 body: row.get(3)?,
                 created_at: row.get(4)?,
+                updated_at: row.get(5)?,
             })
         })
         .map_err(|error| internal("query comments", error))?;
@@ -371,7 +383,7 @@ pub fn list_comments(conn: &Connection, task_id: &str) -> Result<Vec<Comment>> {
 
 pub fn get_comment(conn: &Connection, id: &str) -> Result<Option<Comment>> {
     let mut statement = conn
-        .prepare("SELECT id, task_id, author_id, body, created_at FROM comments WHERE id = ?1")
+        .prepare("SELECT id, task_id, author_id, body, created_at, updated_at FROM comments WHERE id = ?1")
         .map_err(|error| internal("prepare comment", error))?;
     let mut rows = statement
         .query_map(params![id], |row| {
@@ -381,6 +393,7 @@ pub fn get_comment(conn: &Connection, id: &str) -> Result<Option<Comment>> {
                 author_id: row.get(2)?,
                 body: row.get(3)?,
                 created_at: row.get(4)?,
+                updated_at: row.get(5)?,
             })
         })
         .map_err(|error| internal("query comment", error))?;
@@ -396,4 +409,83 @@ pub fn delete_comment(conn: &Connection, id: &str) -> Result<bool> {
         .execute("DELETE FROM comments WHERE id = ?1", params![id])
         .map_err(|error| write_error("delete comment", error))?;
     Ok(count > 0)
+}
+
+pub const RECURRENCE_KINDS: [&str; 4] = ["none", "daily", "weekly", "monthly"];
+
+fn normalize_recurrence(value: &str) -> String {
+    let trimmed = value.trim();
+    if RECURRENCE_KINDS.contains(&trimmed) {
+        trimmed.to_string()
+    } else {
+        "none".to_string()
+    }
+}
+
+pub fn update_comment(conn: &Connection, id: &str, body: &str) -> Result<Option<Comment>> {
+    if body.trim().is_empty() {
+        return Err(pm_core::AppError::BadRequest(
+            "comment body is required".into(),
+        ));
+    }
+    let Some(mut comment) = get_comment(conn, id)? else {
+        return Ok(None);
+    };
+    comment.body = body.trim().to_string();
+    comment.updated_at = Some(now());
+    conn.execute(
+        "UPDATE comments SET body = ?2, updated_at = ?3 WHERE id = ?1",
+        params![comment.id, comment.body, comment.updated_at],
+    )
+    .map_err(|error| write_error("update comment", error))?;
+    Ok(Some(comment))
+}
+
+/// Creates the next instance of a recurring task when one completes. The new
+/// task starts in the backlog with dates shifted by the recurrence interval.
+pub fn spawn_recurrence(conn: &Connection, completed: &Task) -> Result<Option<Task>> {
+    if completed.recurrence == "none" || completed.status != "done" {
+        return Ok(None);
+    }
+    let shift = |date: &Option<String>| -> Option<String> {
+        let raw = date.as_ref()?;
+        let parsed = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d").ok()?;
+        let next = match completed.recurrence.as_str() {
+            "daily" => parsed + chrono::Duration::days(1),
+            "weekly" => parsed + chrono::Duration::weeks(1),
+            "monthly" => parsed.checked_add_months(chrono::Months::new(1))?,
+            _ => return None,
+        };
+        Some(next.format("%Y-%m-%d").to_string())
+    };
+    let request = CreateTaskRequest {
+        project_id: completed.project_id.clone(),
+        title: completed.title.clone(),
+        description: completed.description.clone(),
+        status: "backlog".into(),
+        priority: completed.priority.clone(),
+        kind: completed.kind.clone(),
+        sprint_id: completed.sprint_id.clone(),
+        parent_id: completed.parent_id.clone(),
+        assignee_id: completed.assignee_id.clone(),
+        reporter_id: completed.reporter_id.clone(),
+        estimate: completed.estimate,
+        start_date: shift(&completed.start_date),
+        due_date: shift(&completed.due_date),
+        labels: completed.labels.clone(),
+        recurrence: completed.recurrence.clone(),
+    };
+    let mut task = create_task(conn, &request)?;
+    task.recurrence_of = Some(
+        completed
+            .recurrence_of
+            .clone()
+            .unwrap_or(completed.id.clone()),
+    );
+    conn.execute(
+        "UPDATE tasks SET recurrence_of = ?2 WHERE id = ?1",
+        params![task.id, task.recurrence_of],
+    )
+    .map_err(|error| write_error("link recurrence", error))?;
+    Ok(Some(task))
 }

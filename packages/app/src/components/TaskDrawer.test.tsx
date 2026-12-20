@@ -36,6 +36,7 @@ const comment: Comment = {
   author_id: member.id,
   body: 'Existing decision',
   created_at: '2026-01-01T12:00:00Z',
+  updated_at: null,
 };
 
 function renderDrawer(
@@ -43,6 +44,7 @@ function renderDrawer(
 ) {
   const props: Parameters<typeof TaskDrawer>[0] = {
     task,
+    tasks: [task],
     project,
     sprint,
     members: [member, secondMember],
@@ -120,7 +122,7 @@ describe('TaskDrawer', () => {
     await screen.findByText('Existing decision');
 
     const textarea = screen.getByPlaceholderText(
-      'Write a comment, decision or status update'
+      'Write a comment — markdown supported, @mention people to notify them'
     );
     fireEvent.change(textarea, { target: { value: '   ' } });
     fireEvent.submit(textarea.closest('form') as HTMLFormElement);
@@ -149,7 +151,7 @@ describe('TaskDrawer', () => {
     await screen.findByText('Existing decision');
 
     fireEvent.change(
-      screen.getByPlaceholderText('Write a comment, decision or status update'),
+      screen.getByPlaceholderText('Write a comment — markdown supported, @mention people to notify them'),
       {
         target: { value: 'Nope' },
       }
@@ -230,7 +232,7 @@ describe('TaskDrawer', () => {
     expect(screen.queryByLabelText('Upload')).not.toBeTruthy();
     expect(screen.queryByLabelText('Delete requirements.pdf')).not.toBeTruthy();
     expect(
-      screen.queryByPlaceholderText('Write a comment, decision or status update')
+      screen.queryByPlaceholderText('Write a comment — markdown supported, @mention people to notify them')
     ).not.toBeTruthy();
     expect(screen.getByLabelText('Status')).toHaveProperty('disabled', true);
     expect(screen.getByLabelText('Priority')).toHaveProperty('disabled', true);

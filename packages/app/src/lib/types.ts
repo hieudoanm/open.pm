@@ -93,6 +93,8 @@ export interface Task {
   start_date: string | null;
   due_date: string | null;
   labels: string[];
+  recurrence: string;
+  recurrence_of: string | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -104,6 +106,107 @@ export interface Comment {
   author_id: string | null;
   body: string;
   created_at: string;
+  updated_at: string | null;
+}
+
+export interface Notification {
+  id: string;
+  member_id: string;
+  task_id: string | null;
+  kind: string;
+  message: string;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationFeed {
+  notifications: Notification[];
+  unread_count: number;
+}
+
+export interface Milestone {
+  id: string;
+  project_id: string;
+  name: string;
+  date: string;
+  color: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SavedView {
+  id: string;
+  user_id: string;
+  name: string;
+  view: string;
+  filters: Record<string, string>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiToken {
+  id: string;
+  user_id: string;
+  name: string;
+  token_prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface CreatedApiToken {
+  token: ApiToken;
+  secret: string;
+}
+
+export interface Webhook {
+  id: string;
+  url: string;
+  events: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  webhook_id: string;
+  event: string;
+  status: string;
+  detail: string;
+  created_at: string;
+}
+
+export interface AuthEvent {
+  id: string;
+  email: string;
+  kind: string;
+  detail: string;
+  created_at: string;
+}
+
+export interface DependencyGraph {
+  blockers: Task[];
+  blocking: Task[];
+}
+
+export interface WatcherState {
+  watchers: string[];
+  watching: boolean;
+}
+
+export interface VelocityPoint {
+  sprint_id: string;
+  sprint_name: string;
+  project_id: string;
+  completed_points: number;
+  completed_count: number;
+}
+
+export interface BurndownPoint {
+  date: string;
+  open_points: number;
+  open_count: number;
 }
 
 export interface Activity {
@@ -141,6 +244,9 @@ export interface Dashboard {
   overdue_task_count: number;
   total_points: number;
   open_points: number;
+  velocity: VelocityPoint[];
+  burndown: BurndownPoint[];
+  avg_cycle_days: number;
   projects: ProjectSummary[];
   workload: MemberWorkload[];
   recent_activity: Activity[];
@@ -174,9 +280,17 @@ export interface CreateTaskInput {
   start_date: string | null;
   due_date: string | null;
   labels: string[];
+  recurrence: string;
 }
 
 export type UpdateTaskInput = Partial<CreateTaskInput> & { position?: number };
+
+export interface CreateMilestoneInput {
+  project_id: string;
+  name: string;
+  date: string;
+  color: string;
+}
 
 export interface CreateMemberInput {
   name: string;

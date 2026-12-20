@@ -17,6 +17,9 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route("/api/health", get(handlers::health))
         .route("/api/events", get(handlers::realtime::events))
         .route("/api/auth/status", get(handlers::auth::status))
+        .route("/api/auth/oidc/config", get(crate::oidc::config))
+        .route("/api/auth/oidc/login", get(crate::oidc::login))
+        .route("/api/auth/oidc/callback", get(crate::oidc::callback))
         .route("/api/auth/setup", post(handlers::auth::setup))
         .route("/api/auth/login", post(handlers::auth::login))
         .route("/api/auth/logout", post(handlers::auth::logout))
@@ -30,6 +33,15 @@ pub fn app(state: Arc<AppState>) -> Router {
             "/api/auth/users/{id}",
             axum::routing::patch(handlers::auth::update_user).delete(handlers::auth::delete_user),
         )
+        .route(
+            "/api/auth/tokens",
+            get(handlers::auth::list_tokens).post(handlers::auth::create_token),
+        )
+        .route(
+            "/api/auth/tokens/{id}",
+            axum::routing::delete(handlers::auth::revoke_token),
+        )
+        .route("/api/auth/events", get(handlers::auth::auth_events))
         .route("/api/dashboard", get(handlers::dashboard))
         .route("/api/export", get(handlers::export_workspace))
         .route("/api/seed", post(handlers::seed_workspace))
@@ -99,8 +111,65 @@ pub fn app(state: Arc<AppState>) -> Router {
             get(handlers::comments::list).post(handlers::comments::create),
         )
         .route(
+            "/api/tasks/{id}/dependencies",
+            get(handlers::tasks::dependencies).post(handlers::tasks::add_dependency),
+        )
+        .route(
+            "/api/tasks/{id}/dependencies/{blocker_id}",
+            axum::routing::delete(handlers::tasks::remove_dependency),
+        )
+        .route(
+            "/api/tasks/{id}/watchers",
+            get(handlers::tasks::watchers_endpoint)
+                .post(handlers::tasks::watch)
+                .delete(handlers::tasks::unwatch),
+        )
+        .route("/api/notifications", get(handlers::notifications::list))
+        .route(
+            "/api/notifications/read-all",
+            post(handlers::notifications::mark_all_read),
+        )
+        .route(
+            "/api/notifications/{id}/read",
+            post(handlers::notifications::mark_read),
+        )
+        .route(
+            "/api/milestones",
+            get(handlers::milestones::list).post(handlers::milestones::create),
+        )
+        .route(
+            "/api/milestones/{id}",
+            axum::routing::patch(handlers::milestones::update).delete(handlers::milestones::remove),
+        )
+        .route(
+            "/api/views",
+            get(handlers::saved_views::list).post(handlers::saved_views::create),
+        )
+        .route(
+            "/api/views/{id}",
+            axum::routing::patch(handlers::saved_views::update)
+                .delete(handlers::saved_views::remove),
+        )
+        .route(
+            "/api/webhooks",
+            get(handlers::webhooks::list).post(handlers::webhooks::create),
+        )
+        .route(
+            "/api/webhooks/{id}",
+            axum::routing::patch(handlers::webhooks::update).delete(handlers::webhooks::remove),
+        )
+        .route(
+            "/api/webhooks/{id}/deliveries",
+            get(handlers::webhooks::deliveries),
+        )
+        .route("/api/webhooks/{id}/test", post(handlers::webhooks::test))
+        .route(
+            "/api/import",
+            post(handlers::import_export::import_workspace),
+        )
+        .route(
             "/api/comments/{id}",
-            axum::routing::delete(handlers::comments::remove),
+            axum::routing::patch(handlers::comments::update).delete(handlers::comments::remove),
         )
         .route("/api/activity", get(handlers::activity))
         .layer(RequestBodyLimitLayer::new(25 * 1024 * 1024))

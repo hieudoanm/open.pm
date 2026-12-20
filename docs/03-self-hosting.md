@@ -135,6 +135,29 @@ server {
 Because API and UI share an origin, no separate API proxy location is required
 in the default deployment.
 
+## Single sign-on
+
+OpenPM optionally delegates authentication to any OpenID Connect provider
+(Authentik, Keycloak, Pocket ID, Entra ID, …). Set:
+
+```bash
+PM_OIDC_ISSUER=https://id.example.com
+PM_OIDC_CLIENT_ID=openpm
+# optional, for confidential clients:
+PM_OIDC_CLIENT_SECRET=…
+# optional overrides:
+PM_OIDC_DEFAULT_ROLE=member   # default viewer
+PM_OIDC_LABEL="Company SSO"
+```
+
+Register a redirect/callback URI of `<public base URL>/api/auth/oidc/callback`
+with the provider. OpenPM derives the public base URL from the `Host` and
+`X-Forwarded-Proto`/`X-Forwarded-Host` headers, so reverse proxies must forward
+them (the nginx example below already does). The sign-in screen shows an SSO
+button automatically once configured. First-time SSO users are provisioned
+with `PM_OIDC_DEFAULT_ROLE`; promote them in the Users screen as needed.
+Password sign-in remains available for break-glass access.
+
 ## Security posture
 
 The application ships with built-in authentication and role-based access

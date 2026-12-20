@@ -7,7 +7,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BRANDING_SVG="$REPO_ROOT/assets/branding/svg"
 BRANDING_PNG="$REPO_ROOT/assets/branding/png"
-APP_PUBLIC="$REPO_ROOT/packages/app/public"
+APP_PUBLIC="$REPO_ROOT/packages/apps/web/public"
 LANDING_PUBLIC="$REPO_ROOT/packages/landing/public"
 LANDING_APP="$REPO_ROOT/packages/landing/src/app"
 
@@ -53,4 +53,4 @@ else
   echo "note: 'magick' not found — favicon.ico and apple-touch-icon.png not synced" >&2
 fi
 
-echo "synced brand assets into packages/app and packages/landing"
+echo "synced brand assets into packages/apps/web and packages/landing"

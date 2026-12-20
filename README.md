@@ -12,7 +12,7 @@ It is designed as a small durable system rather than a large SaaS imitation:
   `crates/pm-store`
 - **Typed domain model** — shared wire types in `crates/pm-core`
 - **Single CLI** — `pm` binary for serving, migrating, seeding and exporting
-- **Next.js UI** — React, Tailwind CSS and DaisyUI in `packages/app`
+- **Next.js UI** — React, Tailwind CSS and DaisyUI in `packages/apps/web`
 - **Landing/docs site** — static Next.js site in `packages/landing`
 - **Self-host first** — one Rust process can serve the API and static UI; no
   external service, queue, cache or database server is required
@@ -150,7 +150,7 @@ pnpm build
 cargo run --release -p pm -- serve
 ```
 
-Open <http://localhost:8080>. The server reads `packages/app/out` by default;
+Open <http://localhost:8080>. The server reads `packages/apps/web/out` by default;
 set `PM_WEB_DIST` when the exported assets live somewhere else.
 
 The first API run creates `~/.open.pm/open-pm.db` and seeds a small demo
@@ -262,7 +262,7 @@ Backend environment:
 | `PORT`         | `8080`             | HTTP port                                   |
 | `PM_DATA`      | `~/.open.pm`       | SQLite data directory                       |
 | `PM_SEED_DEMO` | `true`             | Seed demo data only when empty              |
-| `PM_WEB_DIST`  | `packages/app/out` | Static UI export served by the Rust process |
+| `PM_WEB_DIST`  | `packages/apps/web/out` | Static UI export served by the Rust process |
 
 Single sign-on (optional — OIDC is disabled unless both values are set):
 
@@ -280,7 +280,7 @@ Frontend environment:
 | ------------------------ | ------------------------------------------------------------- | ---------------------------- |
 | `NEXT_PUBLIC_PM_API_URL` | development: `http://localhost:8080`; production: same origin | Browser-visible API base URL |
 
-Copy `packages/app/.env.example` to `packages/app/.env.local` when the API is
+Copy `packages/apps/web/.env.example` to `packages/apps/web/.env.local` when the API is
 hosted elsewhere.
 
 ## API overview

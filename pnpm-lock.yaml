@@ -207,7 +207,7 @@ importers:
         specifier: 2.11.17
         version: 2.11.17
 
-  packages/app:
+  packages/apps/web:
     dependencies:
       daisyui:
         specifier: 5.8.3

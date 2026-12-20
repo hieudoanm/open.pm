@@ -50,4 +50,4 @@ assets:
 
 clean:
 	cargo clean
-	rm -rf node_modules packages/app/node_modules packages/app/.next packages/app/out
+	rm -rf node_modules packages/apps/web/node_modules packages/apps/web/.next packages/apps/web/out

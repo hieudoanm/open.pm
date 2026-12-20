@@ -60,7 +60,7 @@ uses ImageMagick (`magick`) when available to generate `favicon.ico` and
 `apple-touch-icon.png`.
 
 The sync step writes browser icons, touch icons, logo SVGs and Open Graph PNGs
-into `packages/app/public/` and `packages/landing/public/`. It also refreshes
+into `packages/apps/web/public/` and `packages/landing/public/`. It also refreshes
 `packages/landing/src/app/icon.svg`, which Next.js uses as the landing site's
 metadata icon.
 

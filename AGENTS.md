@@ -11,7 +11,7 @@ The backend is Rust + axum + SQLite; the UI is Next.js + Tailwind CSS + DaisyUI.
 | `crates/pm-store`  | SQLite schema, migrations, repositories, seed data, dashboard and export |
 | `crates/pm-server` | axum router, handlers, CORS and server bootstrap                         |
 | `crates/pm`        | Thin `pm` executable; argument parsing and delegation only               |
-| `packages/app`     | Next.js workspace UI                                                     |
+| `packages/apps/web`     | Next.js workspace UI                                                     |
 | `packages/landing` | Static marketing and documentation site                                  |
 | `assets`           | Branding masters, generated assets and product screenshots               |
 | `docs`             | Product, architecture, API and deployment documentation                  |
@@ -39,8 +39,8 @@ make coverage
 
 The API runs on `:8080`; the development UI runs on `:3100` and the
 landing/documentation site runs on `:3200` to avoid collisions with other local
-Next.js applications. `packages/app` is a static export in production and
-`pm-server` serves it from `packages/app/out` (or `PM_WEB_DIST`) alongside the
+Next.js applications. `packages/apps/web` is a static export in production and
+`pm-server` serves it from `packages/apps/web/out` (or `PM_WEB_DIST`) alongside the
 API on `:8080`. Browser API access defaults to localhost in development and
 same-origin in production; override it with `NEXT_PUBLIC_PM_API_URL`.
 
@@ -59,8 +59,8 @@ same-origin in production; override it with `NEXT_PUBLIC_PM_API_URL`.
   `src/lib/api.ts` and workspace state in `src/lib/useWorkspace.ts`.
 - Next.js 16 has evolving conventions. Before changing routing or framework
   configuration, read the relevant guide under
-  `packages/app/node_modules/next/dist/docs/` as directed by
-  `packages/app/AGENTS.md`.
+  `packages/apps/web/node_modules/next/dist/docs/` as directed by
+  `packages/apps/web/AGENTS.md`.
 - Follow the existing monochrome-first DaisyUI system; use color meaningfully
   for status and project identity rather than decoration.
 - Dependencies are pinned. Prefer versions published at least seven days ago.

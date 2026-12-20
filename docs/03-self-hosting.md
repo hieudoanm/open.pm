@@ -161,7 +161,7 @@ sudo install -d -o openpm -g openpm -m 750 /var/lib/openpm
 sudo install -d -o openpm -g openpm -m 755 /opt/openpm/web
 ```
 
-Copy the contents of `packages/app/out` into `/opt/openpm/web` after each UI
+Copy the contents of `packages/apps/web/out` into `/opt/openpm/web` after each UI
 build. Copy the release binary to `/usr/local/bin/pm`.
 
 ## Reverse proxy example
@@ -242,7 +242,7 @@ directory.
 ## Split deployment
 
 The default integrated deployment is simplest, but the UI is only static files.
-You can host `packages/app/out` on any static web server and rebuild it with:
+You can host `packages/apps/web/out` on any static web server and rebuild it with:
 
 ```bash
 NEXT_PUBLIC_PM_API_URL=https://pm-api.internal.example pnpm build

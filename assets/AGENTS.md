@@ -18,7 +18,7 @@ values; this file holds rules agents must not break.
 - After editing any SVG master, run `make assets` (or both scripts in `assets/`)
   and commit the regenerated PNGs and synced public assets together.
 - `sync-assets.sh` is the only writer for synced brand files in
-  `packages/app/public/`, `packages/landing/public/` and
+  `packages/apps/web/public/`, `packages/landing/public/` and
   `packages/landing/src/app/icon.svg`; do not copy those files by hand.
 - Product screenshots live in `assets/screenshoots/` (this spelling is
   intentional) and use numbered `01-`-style filename prefixes.

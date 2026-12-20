@@ -28,7 +28,7 @@ Environment:
   HOST                  HTTP host (default 0.0.0.0)
   PM_DATA               Data directory (default ~/.open.pm)
   PM_SEED_DEMO=false    Disable first-run demo data
-  PM_WEB_DIST           Static UI directory (default packages/app/out)
+  PM_WEB_DIST           Static UI directory (default packages/apps/web/out)
   PM_API_URL            Remote server for `pm tasks` (default http://localhost:8080)
   PM_API_TOKEN          API token for `pm tasks` remote mode";
 

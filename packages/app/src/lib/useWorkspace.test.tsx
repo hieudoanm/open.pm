@@ -5,6 +5,33 @@ import { dashboard, workspaceData } from '@/test/fixtures';
 
 import { useWorkspace } from './useWorkspace';
 
+
+class MockEventSource {
+  static instances: MockEventSource[] = [];
+  listeners = new Map<string, () => void>();
+  closed = false;
+  url: string;
+  options?: EventSourceInit;
+
+  constructor(url: string, options?: EventSourceInit) {
+    this.url = url;
+    this.options = options;
+    MockEventSource.instances.push(this);
+  }
+
+  addEventListener(type: string, listener: () => void) {
+    this.listeners.set(type, listener);
+  }
+
+  removeEventListener(type: string) {
+    this.listeners.delete(type);
+  }
+
+  close() {
+    this.closed = true;
+  }
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return {
     status,
@@ -53,6 +80,7 @@ function installWorkspaceFetch() {
 }
 
 afterEach(() => {
+  MockEventSource.instances = [];
   vi.unstubAllGlobals();
 });
 
@@ -186,4 +214,29 @@ describe('useWorkspace', () => {
     expect(result.current.error).toBe('write failed');
     expect(result.current.mutating).toBe(false);
   });
+
+  it('refreshes workspace data when realtime events arrive', async () => {
+    const fetchMock = installWorkspaceFetch();
+    MockEventSource.instances = [];
+    vi.stubGlobal('EventSource', MockEventSource);
+    const { result, unmount } = renderHook(() => useWorkspace());
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(MockEventSource.instances).toHaveLength(1);
+    const source = MockEventSource.instances[0];
+    expect(source.url).toContain('/api/events');
+    expect(source.options?.withCredentials).toBe(true);
+
+    const before = fetchMock.mock.calls.length;
+    act(() => {
+      source.listeners.get('workspace')?.();
+    });
+    await waitFor(
+      () => expect(fetchMock.mock.calls.length).toBeGreaterThan(before),
+      { timeout: 1500 }
+    );
+    unmount();
+    expect(source.closed).toBe(true);
+  });
+
 });

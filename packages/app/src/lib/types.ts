@@ -1,3 +1,36 @@
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: 'admin' | 'member' | 'viewer' | string;
+  member_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuthStatus {
+  initialized: boolean;
+  authenticated: boolean;
+  user: User | null;
+}
+
+export interface LoginResponse {
+  user: User;
+  token: string;
+  expires_at: string;
+}
+
+export interface Attachment {
+  id: string;
+  task_id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  storage_path: string;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
 export interface Member {
   id: string;
   name: string;
@@ -161,3 +194,15 @@ export interface CreateSprintInput {
   start_date: string | null;
   end_date: string | null;
 }
+
+export interface CreateUserInput {
+  name: string;
+  email: string;
+  password: string;
+  role: string;
+  member_id: string | null;
+}
+
+export type UpdateUserInput = Partial<Omit<CreateUserInput, 'password'>> & {
+  password?: string;
+};

@@ -1,16 +1,19 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import {
   PiCalendarBlank,
   PiChatCircleText,
+  PiDownloadSimple,
+  PiPaperclip,
   PiPencilSimple,
   PiTrash,
   PiX,
 } from 'react-icons/pi';
 
-import { api, post } from '@/lib/api';
+import { API_URL, api, post, remove } from '@/lib/api';
 import type {
+  Attachment,
   Comment,
   Label,
   Member,
@@ -18,6 +21,7 @@ import type {
   Sprint,
   Task,
   UpdateTaskInput,
+  User,
 } from '@/lib/types';
 import {
   formatDate,
@@ -41,6 +45,8 @@ export default function TaskDrawer({
   onDelete,
   onUpdate,
   onChanged,
+  currentUser,
+  canWrite,
 }: {
   task: Task;
   project?: Project;
@@ -52,36 +58,64 @@ export default function TaskDrawer({
   onDelete: (task: Task) => Promise<void>;
   onUpdate: (id: string, input: UpdateTaskInput) => Promise<void>;
   onChanged: () => Promise<void>;
+  currentUser: User;
+  canWrite: boolean;
 }) {
   const [comments, setComments] = useState<Comment[]>([]);
   const [loadingComments, setLoadingComments] = useState(true);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [body, setBody] = useState('');
-  const [authorId, setAuthorId] = useState(members[0]?.id ?? '');
+  const [authorId, setAuthorId] = useState(
+    currentUser.member_id ?? members[0]?.id ?? ''
+  );
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [loadingAttachments, setLoadingAttachments] = useState(true);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    api<Comment[]>(`/api/tasks/${task.id}/comments`)
-      .then((items) => {
-        if (!cancelled) setComments(items);
-      })
-      .catch((cause) => {
-        if (!cancelled)
-          setCommentError(
-            cause instanceof Error ? cause.message : 'Unable to load comments'
-          );
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingComments(false);
-      });
+    const frame = window.requestAnimationFrame(() => {
+      setLoadingComments(true);
+      setLoadingAttachments(true);
+      api<Comment[]>(`/api/tasks/${task.id}/comments`)
+        .then((items) => {
+          if (!cancelled) setComments(items);
+        })
+        .catch((cause) => {
+          if (!cancelled)
+            setCommentError(
+              cause instanceof Error ? cause.message : 'Unable to load comments'
+            );
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingComments(false);
+        });
+      api<Attachment[]>(`/api/tasks/${task.id}/attachments`)
+        .then((items) => {
+          if (!cancelled) setAttachments(items);
+        })
+        .catch((cause) => {
+          if (!cancelled)
+            setAttachmentError(
+              cause instanceof Error
+                ? cause.message
+                : 'Unable to load attachments'
+            );
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingAttachments(false);
+        });
+    });
     return () => {
       cancelled = true;
+      window.cancelAnimationFrame(frame);
     };
   }, [task.id]);
 
   async function submitComment(event: FormEvent) {
     event.preventDefault();
-    if (!body.trim()) return;
+    if (!canWrite || !body.trim()) return;
     try {
       const comment = await post<Comment>(`/api/tasks/${task.id}/comments`, {
         body,
@@ -96,6 +130,51 @@ export default function TaskDrawer({
         cause instanceof Error ? cause.message : 'Unable to add comment'
       );
     }
+  }
+
+  async function uploadAttachment(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !canWrite) return;
+    setUploading(true);
+    setAttachmentError(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const attachment = await api<Attachment>(
+        `/api/tasks/${task.id}/attachments`,
+        { method: 'POST', body: form }
+      );
+      setAttachments((items) => [...items, attachment]);
+      await onChanged();
+    } catch (cause) {
+      setAttachmentError(
+        cause instanceof Error ? cause.message : 'Unable to upload attachment'
+      );
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function deleteAttachment(attachment: Attachment) {
+    if (!canWrite) return;
+    try {
+      await remove(`/api/attachments/${attachment.id}`);
+      setAttachments((items) =>
+        items.filter((item) => item.id !== attachment.id)
+      );
+      await onChanged();
+    } catch (cause) {
+      setAttachmentError(
+        cause instanceof Error ? cause.message : 'Unable to delete attachment'
+      );
+    }
+  }
+
+  function formatBytes(bytes: number): string {
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+    if (bytes >= 1024) return `${Math.ceil(bytes / 1024)} KiB`;
+    return `${bytes} B`;
   }
 
   const assignee = memberById(members, task.assignee_id);
@@ -131,18 +210,22 @@ export default function TaskDrawer({
               </h1>
             </div>
             <div className="flex shrink-0 gap-1">
-              <button
-                className="btn btn-sm btn-circle btn-ghost"
-                aria-label="Edit task"
-                onClick={() => onEdit(task)}>
-                <PiPencilSimple />
-              </button>
-              <button
-                className="btn btn-sm btn-circle btn-ghost text-error"
-                aria-label="Delete task"
-                onClick={() => void onDelete(task)}>
-                <PiTrash />
-              </button>
+              {canWrite ? (
+                <>
+                  <button
+                    className="btn btn-sm btn-circle btn-ghost"
+                    aria-label="Edit task"
+                    onClick={() => onEdit(task)}>
+                    <PiPencilSimple />
+                  </button>
+                  <button
+                    className="btn btn-sm btn-circle btn-ghost text-error"
+                    aria-label="Delete task"
+                    onClick={() => void onDelete(task)}>
+                    <PiTrash />
+                  </button>
+                </>
+              ) : null}
               <button
                 className="btn btn-sm btn-circle btn-ghost"
                 aria-label="Close"
@@ -181,6 +264,7 @@ export default function TaskDrawer({
                   <select
                     className="select select-bordered select-sm"
                     value={task.status}
+                    disabled={!canWrite}
                     onChange={(event) =>
                       void onUpdate(task.id, { status: event.target.value })
                     }>
@@ -198,6 +282,7 @@ export default function TaskDrawer({
                   <select
                     className="select select-bordered select-sm"
                     value={task.priority}
+                    disabled={!canWrite}
                     onChange={(event) =>
                       void onUpdate(task.id, { priority: event.target.value })
                     }>
@@ -208,6 +293,81 @@ export default function TaskDrawer({
                     ))}
                   </select>
                 </label>
+              </div>
+            </section>
+            <section>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <PiPaperclip className="text-base-content/50 size-4" />
+                  <h2 className="text-base-content/70 text-sm font-semibold">
+                    Attachments
+                  </h2>
+                </div>
+                {canWrite ? (
+                  <label className="btn btn-sm btn-outline">
+                    {uploading ? (
+                      <span className="loading loading-spinner loading-xs" />
+                    ) : (
+                      <PiPaperclip />
+                    )}
+                    Upload
+                    <input
+                      type="file"
+                      className="hidden"
+                      disabled={uploading}
+                      onChange={(event) => void uploadAttachment(event)}
+                    />
+                  </label>
+                ) : null}
+              </div>
+              <div className="mt-3 space-y-2">
+                {loadingAttachments ? (
+                  <p className="text-base-content/45 text-sm">Loading attachments…</p>
+                ) : null}
+                {!loadingAttachments && !attachments.length ? (
+                  <p className="text-base-content/45 text-sm">No files attached.</p>
+                ) : null}
+                {attachments.map((attachment) => {
+                  const canDelete =
+                    canWrite &&
+                    (currentUser.role === 'admin' ||
+                      (currentUser.member_id !== null &&
+                        attachment.uploaded_by === currentUser.member_id));
+                  return (
+                    <div
+                      key={attachment.id}
+                      className="rounded-box bg-base-200/70 flex items-center justify-between gap-3 p-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">
+                          {attachment.filename}
+                        </p>
+                        <p className="text-base-content/45 text-xs">
+                          {formatBytes(attachment.size_bytes)} ·{' '}
+                          {formatDateTime(attachment.created_at)}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <a
+                          className="btn btn-sm btn-circle btn-ghost"
+                          href={`${API_URL}/api/attachments/${attachment.id}/download`}
+                          aria-label={`Download ${attachment.filename}`}>
+                          <PiDownloadSimple />
+                        </a>
+                        {canDelete ? (
+                          <button
+                            className="btn btn-sm btn-circle btn-ghost text-error"
+                            aria-label={`Delete ${attachment.filename}`}
+                            onClick={() => void deleteAttachment(attachment)}>
+                            <PiTrash />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+                {attachmentError ? (
+                  <p className="text-error text-sm">{attachmentError}</p>
+                ) : null}
               </div>
             </section>
             <section>
@@ -252,6 +412,7 @@ export default function TaskDrawer({
                   );
                 })}
               </div>
+              {canWrite ? (
               <form onSubmit={submitComment} className="mt-4 space-y-3">
                 <textarea
                   className="textarea textarea-bordered min-h-20 w-full"
@@ -281,6 +442,7 @@ export default function TaskDrawer({
                   <p className="text-error text-sm">{commentError}</p>
                 ) : null}
               </form>
+              ) : null}
             </section>
           </main>
 

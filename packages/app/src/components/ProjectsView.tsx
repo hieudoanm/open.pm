@@ -19,6 +19,7 @@ export default function ProjectsView({
   onEditProject,
   onArchiveProject,
   onDeleteProject,
+  canAdmin = true,
 }: {
   projects: Project[];
   members: Member[];
@@ -27,6 +28,7 @@ export default function ProjectsView({
   onEditProject: (project: Project) => void;
   onArchiveProject: (project: Project) => Promise<void>;
   onDeleteProject: (project: Project) => Promise<void>;
+  canAdmin?: boolean;
 }) {
   return (
     <div>
@@ -35,9 +37,11 @@ export default function ProjectsView({
         title="Portfolio and product areas"
         description="Create durable spaces for product lines, teams, initiatives and operational programs."
         actions={
-          <button className="btn btn-primary" onClick={onNewProject}>
-            <PiPlus /> New project
-          </button>
+          canAdmin ? (
+            <button className="btn btn-primary" onClick={onNewProject}>
+              <PiPlus /> New project
+            </button>
+          ) : null
         }
       />
       {projects.length === 0 ? (
@@ -45,9 +49,11 @@ export default function ProjectsView({
           title="No projects yet"
           body="Create the first project to organize work items, sprints and delivery reporting."
           action={
-            <button className="btn btn-primary" onClick={onNewProject}>
-              <PiPlus /> Create project
-            </button>
+            canAdmin ? (
+              <button className="btn btn-primary" onClick={onNewProject}>
+                <PiPlus /> Create project
+              </button>
+            ) : null
           }
         />
       ) : (
@@ -79,6 +85,7 @@ export default function ProjectsView({
                         {project.name}
                       </h2>
                     </div>
+                    {canAdmin ? (
                     <div className="dropdown dropdown-end">
                       <button
                         tabIndex={0}
@@ -112,6 +119,7 @@ export default function ProjectsView({
                         </li>
                       </ul>
                     </div>
+                    ) : null}
                   </div>
                   <p className="text-base-content/60 min-h-10 text-sm leading-5">
                     {project.description || 'No description yet.'}

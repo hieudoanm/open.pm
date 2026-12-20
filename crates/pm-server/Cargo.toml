@@ -10,7 +10,7 @@ repository.workspace = true
 [dependencies]
 pm-core = { path = "../pm-core" }
 pm-store = { path = "../pm-store" }
-axum = { workspace = true, features = ["macros"] }
+axum = { workspace = true, features = ["macros", "multipart"] }
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -18,6 +18,9 @@ rusqlite.workspace = true
 deadpool.workspace = true
 tower-http.workspace = true
 mime_guess.workspace = true
+bcrypt = "=0.19.3"
+async-stream = "=0.3.6"
+futures-core = "=0.3.34"
 uuid.workspace = true
 chrono.workspace = true
 

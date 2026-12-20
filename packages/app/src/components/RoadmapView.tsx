@@ -22,6 +22,7 @@ export default function RoadmapView({
   onNewSprint,
   onEditSprint,
   onDeleteSprint,
+  canAdmin = true,
 }: {
   projects: Project[];
   tasks: Task[];
@@ -30,6 +31,7 @@ export default function RoadmapView({
   onNewSprint: () => void;
   onEditSprint: (sprint: Sprint) => void;
   onDeleteSprint: (sprint: Sprint) => Promise<void>;
+  canAdmin?: boolean;
 }) {
   const now = LOADED_AT;
   const dates = [
@@ -51,9 +53,11 @@ export default function RoadmapView({
         title="Roadmap and sprint timeline"
         description="See project windows, sprint cadence and dated deliverables in one portfolio timeline."
         actions={
-          <button className="btn btn-primary" onClick={onNewSprint}>
-            <PiPlus /> New sprint
-          </button>
+          canAdmin ? (
+            <button className="btn btn-primary" onClick={onNewSprint}>
+              <PiPlus /> New sprint
+            </button>
+          ) : null
         }
       />
       {!projects.length ? (
@@ -158,11 +162,13 @@ export default function RoadmapView({
               <div className="card-body p-5">
                 <div className="flex items-center justify-between">
                   <h2 className="font-semibold">Sprints</h2>
-                  <button
-                    className="btn btn-xs btn-primary"
-                    onClick={onNewSprint}>
-                    <PiPlus /> New
-                  </button>
+                  {canAdmin ? (
+                    <button
+                      className="btn btn-xs btn-primary"
+                      onClick={onNewSprint}>
+                      <PiPlus /> New
+                    </button>
+                  ) : null}
                 </div>
                 <div className="mt-4 space-y-3">
                   {sprints.map((sprint) => {
@@ -199,18 +205,20 @@ export default function RoadmapView({
                           {formatDate(sprint.start_date)} —{' '}
                           {formatDate(sprint.end_date)}
                         </p>
-                        <div className="mt-3 flex justify-end gap-1">
-                          <button
-                            className="btn btn-xs btn-ghost"
-                            onClick={() => onEditSprint(sprint)}>
-                            <PiPencilSimple /> Edit
-                          </button>
-                          <button
-                            className="btn btn-xs btn-ghost text-error"
-                            onClick={() => void onDeleteSprint(sprint)}>
-                            <PiTrash /> Delete
-                          </button>
-                        </div>
+                        {canAdmin ? (
+                          <div className="mt-3 flex justify-end gap-1">
+                            <button
+                              className="btn btn-xs btn-ghost"
+                              onClick={() => onEditSprint(sprint)}>
+                              <PiPencilSimple /> Edit
+                            </button>
+                            <button
+                              className="btn btn-xs btn-ghost text-error"
+                              onClick={() => void onDeleteSprint(sprint)}>
+                              <PiTrash /> Delete
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                     );
                   })}

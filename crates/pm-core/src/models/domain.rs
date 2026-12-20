@@ -93,6 +93,59 @@ pub struct Activity {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct User {
+    pub id: String,
+    pub email: String,
+    pub name: String,
+    pub role: String,
+    pub member_id: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Internal user representation including the password verifier. It is never
+/// serialized directly to an API response.
+#[derive(Debug, Clone)]
+pub struct StoredUser {
+    pub user: User,
+    pub password_hash: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Session {
+    pub token: String,
+    pub user_id: String,
+    pub created_at: String,
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthStatus {
+    pub initialized: bool,
+    pub authenticated: bool,
+    pub user: Option<User>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoginResponse {
+    pub user: User,
+    pub token: String,
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Attachment {
+    pub id: String,
+    pub task_id: String,
+    pub filename: String,
+    pub content_type: String,
+    pub size_bytes: i64,
+    pub storage_path: String,
+    pub uploaded_by: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectSummary {
     pub project: Project,
     pub task_count: i64,
@@ -134,6 +187,8 @@ pub struct WorkspaceExport {
     pub labels: Vec<Label>,
     pub tasks: Vec<Task>,
     pub comments: Vec<Comment>,
+    pub attachments: Vec<Attachment>,
+    pub users: Vec<User>,
     pub activity: Vec<Activity>,
 }
 

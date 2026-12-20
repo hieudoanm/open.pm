@@ -178,3 +178,45 @@ pub struct ActivityQuery {
     pub project_id: Option<String>,
     pub limit: Option<i64>,
 }
+
+#[derive(Debug, Deserialize)]
+pub struct SetupRequest {
+    pub name: String,
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LoginRequest {
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateUserRequest {
+    pub name: String,
+    pub email: String,
+    pub password: String,
+    #[serde(default = "default_user_role")]
+    pub role: String,
+    pub member_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateUserRequest {
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub role: Option<String>,
+    pub member_id: Option<Option<String>>,
+    pub password: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+fn default_user_role() -> String {
+    "member".to_string()
+}

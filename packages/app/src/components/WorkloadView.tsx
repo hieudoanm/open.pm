@@ -12,6 +12,7 @@ export default function WorkloadView({
   onAddMember,
   onDeleteMember,
   onOpenTask,
+  canAdmin = true,
 }: {
   members: Member[];
   tasks: Task[];
@@ -19,6 +20,7 @@ export default function WorkloadView({
   onAddMember: () => void;
   onDeleteMember: (member: Member) => Promise<void>;
   onOpenTask: (task: Task) => void;
+  canAdmin?: boolean;
 }) {
   return (
     <div>
@@ -27,9 +29,11 @@ export default function WorkloadView({
         title="Capacity and workload"
         description="Balance assignment load, expose overdue commitments and keep ownership visible."
         actions={
-          <button className="btn btn-primary" onClick={onAddMember}>
-            <PiUserPlus /> Add member
-          </button>
+          canAdmin ? (
+            <button className="btn btn-primary" onClick={onAddMember}>
+              <PiUserPlus /> Add member
+            </button>
+          ) : null
         }
       />
       {!members.length ? (
@@ -37,9 +41,11 @@ export default function WorkloadView({
           title="No team members"
           body="Add people before assigning work and reviewing capacity."
           action={
-            <button className="btn btn-primary" onClick={onAddMember}>
-              <PiPlus /> Add member
-            </button>
+            canAdmin ? (
+              <button className="btn btn-primary" onClick={onAddMember}>
+                <PiPlus /> Add member
+              </button>
+            ) : null
           }
         />
       ) : (
@@ -75,11 +81,13 @@ export default function WorkloadView({
                         </p>
                       </div>
                     </div>
-                    <button
-                      className="btn btn-sm btn-ghost text-error"
-                      onClick={() => void onDeleteMember(member)}>
-                      <PiTrash /> Remove
-                    </button>
+                    {canAdmin ? (
+                      <button
+                        className="btn btn-sm btn-ghost text-error"
+                        onClick={() => void onDeleteMember(member)}>
+                        <PiTrash /> Remove
+                      </button>
+                    ) : null}
                   </div>
                   <div className="mt-5 grid grid-cols-4 gap-3 text-center">
                     <div>

@@ -30,6 +30,7 @@ export default function TableView({
   onOpenTask,
   onUpdateTask,
   onNewTask,
+  canWrite = true,
 }: {
   tasks: Task[];
   projects: Project[];
@@ -39,6 +40,7 @@ export default function TableView({
   onOpenTask: (task: Task) => void;
   onUpdateTask: (id: string, input: UpdateTaskInput) => Promise<void>;
   onNewTask: () => void;
+  canWrite?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
@@ -67,9 +69,11 @@ export default function TableView({
         title="Operational table"
         description="Search, triage and edit dense work-item metadata without opening every detail page."
         actions={
-          <button className="btn btn-primary" onClick={onNewTask}>
-            <PiPlus /> New work item
-          </button>
+          canWrite ? (
+              <button className="btn btn-primary" onClick={onNewTask}>
+                <PiPlus /> New work item
+              </button>
+            ) : null
         }
       />
       <div className="mb-4 flex flex-wrap gap-2">
@@ -111,9 +115,11 @@ export default function TableView({
           title="No matching work"
           body="Adjust the filters or create a work item in this project scope."
           action={
-            <button className="btn btn-primary" onClick={onNewTask}>
-              <PiPlus /> New work item
-            </button>
+            canWrite ? (
+              <button className="btn btn-primary" onClick={onNewTask}>
+                <PiPlus /> New work item
+              </button>
+            ) : null
           }
         />
       ) : (
@@ -155,6 +161,7 @@ export default function TableView({
                       <select
                         className="select select-bordered select-sm w-32"
                         value={task.status}
+                        disabled={!canWrite}
                         onChange={(event) =>
                           void onUpdateTask(task.id, {
                             status: event.target.value,
@@ -171,6 +178,7 @@ export default function TableView({
                       <select
                         className="select select-bordered select-sm w-28"
                         value={task.priority}
+                        disabled={!canWrite}
                         onChange={(event) =>
                           void onUpdateTask(task.id, {
                             priority: event.target.value,
@@ -194,6 +202,7 @@ export default function TableView({
                         <select
                           className="select select-bordered select-sm w-36"
                           value={task.assignee_id ?? ''}
+                          disabled={!canWrite}
                           onChange={(event) =>
                             void onUpdateTask(task.id, {
                               assignee_id: event.target.value || null,
@@ -212,6 +221,7 @@ export default function TableView({
                       <select
                         className="select select-bordered select-sm w-40"
                         value={task.sprint_id ?? ''}
+                        disabled={!canWrite}
                         onChange={(event) =>
                           void onUpdateTask(task.id, {
                             sprint_id: event.target.value || null,

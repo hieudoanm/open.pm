@@ -369,6 +369,28 @@ pub fn list_comments(conn: &Connection, task_id: &str) -> Result<Vec<Comment>> {
     Ok(comments)
 }
 
+pub fn get_comment(conn: &Connection, id: &str) -> Result<Option<Comment>> {
+    let mut statement = conn
+        .prepare("SELECT id, task_id, author_id, body, created_at FROM comments WHERE id = ?1")
+        .map_err(|error| internal("prepare comment", error))?;
+    let mut rows = statement
+        .query_map(params![id], |row| {
+            Ok(Comment {
+                id: row.get(0)?,
+                task_id: row.get(1)?,
+                author_id: row.get(2)?,
+                body: row.get(3)?,
+                created_at: row.get(4)?,
+            })
+        })
+        .map_err(|error| internal("query comment", error))?;
+    match rows.next() {
+        Some(Ok(comment)) => Ok(Some(comment)),
+        Some(Err(error)) => Err(internal("read comment", error)),
+        None => Ok(None),
+    }
+}
+
 pub fn delete_comment(conn: &Connection, id: &str) -> Result<bool> {
     let count = conn
         .execute("DELETE FROM comments WHERE id = ?1", params![id])

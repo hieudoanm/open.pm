@@ -1,7 +1,7 @@
 use pm_core::{ActivityQuery, Comment, Result, TaskListQuery, WorkspaceExport};
 use rusqlite::Connection;
 
-use crate::{activity, internal, members, projects, tasks, taxonomy};
+use crate::{activity, attachments, auth, internal, members, projects, tasks, taxonomy};
 
 pub fn export_workspace(conn: &Connection) -> Result<WorkspaceExport> {
     let mut statement = conn
@@ -42,6 +42,8 @@ pub fn export_workspace(conn: &Connection) -> Result<WorkspaceExport> {
             },
         )?,
         comments,
+        attachments: attachments::list_all_attachments(conn)?,
+        users: auth::list_users(conn)?,
         activity: activity::list_activity(
             conn,
             &ActivityQuery {

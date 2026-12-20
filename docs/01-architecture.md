@@ -34,7 +34,9 @@ can also be hosted separately when an organization prefers a split web tier.
 Contains only shared types:
 
 - API entities (`Project`, `Task`, `Member`, `Sprint`, `Label`, `Comment`,
-  `Activity`)
+  `Activity`, `User`, `Attachment`)
+- authentication request/response shapes (`SetupRequest`, `LoginRequest`,
+  `CreateUserRequest`, `UpdateUserRequest`, `AuthStatus`, `LoginResponse`)
 - Dashboard and export shapes
 - create/update/move request bodies
 - `AppError`, including conversion into JSON HTTP responses
@@ -48,6 +50,8 @@ Owns all persistence behavior:
 - `$PM_DATA` resolution and connection management
 - schema creation and idempotent migrations
 - CRUD repositories by domain
+- users and session-token persistence (`auth` module)
+- attachment metadata (`attachments` module); file bytes stay on disk
 - task ordering, completion timestamps and label assignment
 - dashboard aggregation SQL
 - workspace JSON export
@@ -61,6 +65,11 @@ Owns HTTP behavior:
 
 - route registration
 - extraction of path/query/body values
+- authentication middleware (cookie/bearer session resolution) and
+  role-based access control for every API route
+- bcrypt password hashing and session lifecycle endpoints
+- multipart attachment upload/download/delete with data-directory storage
+- server-sent events endpoint broadcasting workspace-change notifications
 - not-found mapping
 - activity events for mutations
 - CORS and request-size limits
@@ -86,9 +95,10 @@ Operational behavior should be added to library crates first and delegated here.
 members ─┬─< projects >─┬─ sprints
          │              │
          └──────< tasks >┴─ comments
-                      │
-labels ───────────────┴─ task_labels
+                      │   └─ attachments
+labels ───────────────┘
 
+users optionally link to a member profile and own sessions
 activity references members, projects and tasks loosely enough to preserve an
 audit trail while allowing assignees to be removed.
 ```
@@ -108,11 +118,15 @@ is inherently interactive. `packages/landing` is a separate static marketing and
 documentation export; it is not required by the self-hosted runtime.
 
 - `src/lib/types.ts` mirrors the API contract
-- `src/lib/api.ts` is the only fetch wrapper
-- `src/lib/useWorkspace.ts` loads and mutates shared workspace state
-- `src/components/WorkspaceApp.tsx` owns navigation, modal state and destructive
-  confirmation
-- view components remain mostly presentational
+- `src/lib/api.ts` is the only fetch wrapper and attaches bearer credentials
+- `src/lib/useWorkspace.ts` loads and mutates shared workspace state and
+  subscribes to `/api/events` for realtime invalidation
+- `src/components/AuthGate.tsx` owns first-run setup, sign-in and sign-out
+- `src/components/WorkspaceApp.tsx` owns navigation, modal state, role-aware UI
+  and destructive confirmation
+- `src/components/UsersView.tsx` is the admin-only user management surface
+- view components remain mostly presentational; write controls render only for
+  roles that may use them
 - forms perform local validation and surface API errors inline
 
 ## Scaling boundaries
@@ -120,11 +134,10 @@ documentation export; it is not required by the self-hosted runtime.
 The current design is appropriate for small and medium self-hosted teams.
 Natural future extensions are:
 
-1. authentication and role-based access control
-2. per-workspace tenancy
-3. import/restore with schema versions
-4. attachments and object storage
-5. websocket or SSE realtime invalidation
-6. PostgreSQL storage backend behind the same repository contracts
+1. per-workspace tenancy
+2. import/restore with schema versions
+3. attachment object storage (S3-compatible) for larger installations
+4. passkeys or external identity providers
+5. PostgreSQL storage backend behind the same repository contracts
 
 Those extensions should not require changing the UI's resource model.

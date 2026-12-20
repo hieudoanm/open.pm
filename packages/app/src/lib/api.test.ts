@@ -34,6 +34,7 @@ describe('api client', () => {
       'application/json'
     );
     expect(init.cache).toBe('no-store');
+    expect(init.credentials).toBe('include');
   });
 
   it('preserves an existing content type and returns empty 204 responses', async () => {
@@ -89,4 +90,17 @@ describe('api client', () => {
       'DELETE'
     );
   });
+
+  it('lets the browser generate multipart boundaries for FormData', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response(200, { ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const form = new FormData();
+    form.append('file', new File(['x'], 'spec.txt'));
+
+    await api('/api/upload', { method: 'POST', body: form });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Headers).has('Content-Type')).toBe(false);
+    expect(init.body).toBe(form);
+  });
+
 });

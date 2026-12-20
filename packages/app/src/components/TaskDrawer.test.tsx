@@ -11,18 +11,23 @@ import {
   secondMember,
   sprint,
   task,
+  user,
+  attachment,
 } from '@/test/fixtures';
 
 import TaskDrawer from './TaskDrawer';
 
-const { apiMock, postMock } = vi.hoisted(() => ({
+const { apiMock, postMock, removeMock } = vi.hoisted(() => ({
   apiMock: vi.fn(),
   postMock: vi.fn(),
+  removeMock: vi.fn(),
 }));
 
 vi.mock('@/lib/api', () => ({
+  API_URL: 'http://localhost:8080',
   api: apiMock,
   post: postMock,
+  remove: removeMock,
 }));
 
 const comment: Comment = {
@@ -47,6 +52,8 @@ function renderDrawer(
     onDelete: vi.fn().mockResolvedValue(undefined),
     onUpdate: vi.fn().mockResolvedValue(undefined),
     onChanged: vi.fn().mockResolvedValue(undefined),
+    currentUser: user,
+    canWrite: true,
     ...overrides,
   };
   render(<TaskDrawer {...props} />);
@@ -57,7 +64,18 @@ describe('TaskDrawer', () => {
   beforeEach(() => {
     apiMock.mockReset();
     postMock.mockReset();
-    apiMock.mockResolvedValue([comment]);
+    removeMock.mockReset();
+    apiMock.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === 'POST')
+        return Promise.resolve({
+          ...attachment,
+          id: 'file2',
+          filename: 'evidence.txt',
+        });
+      return Promise.resolve(
+        path.includes('/comments') ? [comment] : [attachment]
+      );
+    });
   });
 
   it('loads comments and forwards task actions', async () => {
@@ -162,4 +180,60 @@ describe('TaskDrawer', () => {
     expect(screen.getByText('No sprint')).toBeTruthy();
     expect(screen.getByText('overdue')).toBeTruthy();
   });
+
+  it('uploads, renders and deletes attachments', async () => {
+    const props = renderDrawer();
+
+    expect(await screen.findByText('requirements.pdf')).toBeTruthy();
+    expect(screen.getByText(/2 KiB/)).toBeTruthy();
+    expect(
+      screen.getByLabelText('Download requirements.pdf').getAttribute('href')
+    ).toBe(`http://localhost:8080/api/attachments/${attachment.id}/download`);
+
+    const file = new File(['updated'], 'evidence.txt', { type: 'text/plain' });
+    fireEvent.change(screen.getByLabelText('Upload'), {
+      target: { files: [file] },
+    });
+    await waitFor(() =>
+      expect(
+        apiMock.mock.calls.some(
+          (call) =>
+            call[0] === `/api/tasks/${task.id}/attachments` &&
+            call[1]?.method === 'POST' &&
+            call[1]?.body instanceof FormData
+        )
+      ).toBe(true)
+    );
+    await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
+
+    removeMock.mockResolvedValue(undefined);
+    fireEvent.click(screen.getByLabelText('Delete requirements.pdf'));
+    await waitFor(() =>
+      expect(removeMock).toHaveBeenCalledWith(
+        `/api/attachments/${attachment.id}`
+      )
+    );
+    await waitFor(() =>
+      expect(screen.queryByText('requirements.pdf')).not.toBeTruthy()
+    );
+  });
+
+  it('hides mutation controls for viewers', async () => {
+    renderDrawer({
+      currentUser: { ...user, role: 'viewer', member_id: null },
+      canWrite: false,
+    });
+
+    expect(await screen.findByText('requirements.pdf')).toBeTruthy();
+    expect(screen.queryByLabelText('Edit task')).not.toBeTruthy();
+    expect(screen.queryByLabelText('Delete task')).not.toBeTruthy();
+    expect(screen.queryByLabelText('Upload')).not.toBeTruthy();
+    expect(screen.queryByLabelText('Delete requirements.pdf')).not.toBeTruthy();
+    expect(
+      screen.queryByPlaceholderText('Write a comment, decision or status update')
+    ).not.toBeTruthy();
+    expect(screen.getByLabelText('Status')).toHaveProperty('disabled', true);
+    expect(screen.getByLabelText('Priority')).toHaveProperty('disabled', true);
+  });
+
 });

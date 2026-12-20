@@ -7,6 +7,8 @@ import type {
   Project,
   Sprint,
   Task,
+  User,
+  Attachment,
 } from '@/lib/types';
 
 export const member: Member = {
@@ -28,6 +30,46 @@ export const secondMember: Member = {
   role: 'Designer',
   avatar_color: '#16a34a',
   weekly_capacity: 20,
+};
+
+
+export const user: User = {
+  id: 'u1',
+  email: 'ada@example.com',
+  name: 'Ada Lovelace',
+  role: 'admin',
+  member_id: member.id,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+
+export const memberUser: User = {
+  ...user,
+  id: 'u2',
+  email: 'grace@example.com',
+  name: 'Grace Hopper',
+  role: 'member',
+  member_id: secondMember.id,
+};
+
+export const viewerUser: User = {
+  ...user,
+  id: 'u3',
+  email: 'viewer@example.com',
+  name: 'Viewer User',
+  role: 'viewer',
+  member_id: null,
+};
+
+export const attachment: Attachment = {
+  id: 'file1',
+  task_id: 't1',
+  filename: 'requirements.pdf',
+  content_type: 'application/pdf',
+  size_bytes: 2048,
+  storage_path: 'attachments/file1',
+  uploaded_by: member.id,
+  created_at: '2026-01-01T12:00:00Z',
 };
 
 export const project: Project = {

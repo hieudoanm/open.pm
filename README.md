@@ -44,6 +44,18 @@ It is designed as a small durable system rather than a large SaaS imitation:
   commitments
 - Activity/audit feed for workspace mutations
 
+### Access control, attachments and realtime
+
+- First-run admin setup followed by email/password sign-in
+- Session tokens delivered as an `HttpOnly` cookie or returned for
+  `Authorization: Bearer` clients
+- Roles: **admin** (full control, user management, seed/export), **member**
+  (work-item editing) and **viewer** (read-only)
+- File attachments on work items with upload, download and deletion; files are
+  stored under the data directory
+- Server-sent events invalidate and refresh every connected browser session
+  automatically when the workspace changes
+
 ### Local-first administration
 
 - Demo workspace seeded only on a fresh database (disable with
@@ -205,15 +217,29 @@ hosted elsewhere.
 
 ## API overview
 
-All endpoints are JSON. The API currently has no authentication layer; deploy it
-behind your own reverse proxy, VPN or zero-trust access control until identity
-management is implemented.
+All endpoints are JSON. Authentication uses session tokens: sign in through the
+UI or `POST /api/auth/login`, then send the `HttpOnly` cookie or an
+`Authorization: Bearer <token>` header. Mutating endpoints enforce role
+permissions; the first-run setup screen creates the initial administrator.
 
 ```text
 GET    /api/health
+GET    /api/events            # server-sent realtime workspace events
+
+GET    /api/auth/status
+POST   /api/auth/setup        # first-run only: create the initial admin
+POST   /api/auth/login
+POST   /api/auth/logout
+GET    /api/auth/me
+POST   /api/auth/password
+GET    /api/auth/users        # admin
+POST   /api/auth/users        # admin
+PATCH  /api/auth/users/{id}   # admin
+DELETE /api/auth/users/{id}   # admin
+
 GET    /api/dashboard
-GET    /api/export
-POST   /api/seed
+GET    /api/export            # admin
+POST   /api/seed              # admin
 
 GET    /api/projects
 POST   /api/projects
@@ -229,6 +255,11 @@ DELETE /api/tasks/{id}
 POST   /api/tasks/{id}/move
 GET    /api/tasks/{id}/comments
 POST   /api/tasks/{id}/comments
+
+GET    /api/tasks/{id}/attachments
+POST   /api/tasks/{id}/attachments
+GET    /api/attachments/{id}/download
+DELETE /api/attachments/{id}
 
 GET    /api/members
 POST   /api/members

@@ -8,13 +8,14 @@ interface ApiErrorBody {
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has('Content-Type')) {
+  if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
     headers,
     cache: 'no-store',
+    credentials: 'include',
   });
   if (response.status === 204) {
     return undefined as T;

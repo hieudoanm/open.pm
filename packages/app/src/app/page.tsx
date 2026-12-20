@@ -1,5 +1,5 @@
-import WorkspaceApp from '@/components/WorkspaceApp';
+import AuthGate from '@/components/AuthGate';
 
 export default function Page() {
-  return <WorkspaceApp />;
+  return <AuthGate />;
 }

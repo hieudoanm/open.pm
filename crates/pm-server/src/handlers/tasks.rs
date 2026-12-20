@@ -4,9 +4,9 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Json;
 use pm_core::{CreateTaskRequest, MoveTaskRequest, Result, Task, TaskListQuery, UpdateTaskRequest};
-use pm_store::{activity, tasks};
+use pm_store::{activity, attachments, tasks};
 
-use super::{connection, not_found};
+use super::{attachments::remove_attachment_file, connection, not_found};
 use crate::state::AppState;
 
 pub async fn list(
@@ -88,8 +88,12 @@ pub async fn remove(
 ) -> Result<StatusCode> {
     let conn = connection(&state).await?;
     let task = tasks::get_task(&conn, &id)?.ok_or_else(|| not_found("task"))?;
+    let files = attachments::list_attachments(&conn, &id)?;
     if !tasks::delete_task(&conn, &id)? {
         return Err(not_found("task"));
+    }
+    for file in files {
+        remove_attachment_file(&state.data_dir, &file.storage_path).await;
     }
     activity::record_activity(
         &conn,

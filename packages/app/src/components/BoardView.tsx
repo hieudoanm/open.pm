@@ -21,6 +21,7 @@ function TaskCard({
   labels,
   onOpen,
   onMove,
+  canWrite,
 }: {
   task: Task;
   project?: Project;
@@ -28,12 +29,13 @@ function TaskCard({
   labels: Label[];
   onOpen: (task: Task) => void;
   onMove: (id: string, status: string, position: number) => Promise<void>;
+  canWrite: boolean;
 }) {
   const statusIndex = STATUSES.findIndex((status) => status.id === task.status);
   const taskLabels = labels.filter((label) => task.labels.includes(label.id));
   return (
     <article
-      draggable
+      draggable={canWrite}
       onDragStart={(event) => {
         event.dataTransfer.setData('text/openpm-task', task.id);
         event.dataTransfer.effectAllowed = 'move';
@@ -83,26 +85,28 @@ function TaskCard({
             {formatDate(task.due_date)}
           </span>
         </div>
-        <div className="flex opacity-0 transition group-hover:opacity-100">
-          <button
-            className="btn btn-xs btn-circle btn-ghost"
-            aria-label="Move backward"
-            disabled={statusIndex <= 0}
-            onClick={() =>
-              void onMove(task.id, STATUSES[statusIndex - 1].id, 0)
-            }>
-            <PiCaretLeft />
-          </button>
-          <button
-            className="btn btn-xs btn-circle btn-ghost"
-            aria-label="Move forward"
-            disabled={statusIndex >= STATUSES.length - 1}
-            onClick={() =>
-              void onMove(task.id, STATUSES[statusIndex + 1].id, 0)
-            }>
-            <PiCaretRight />
-          </button>
-        </div>
+        {canWrite ? (
+          <div className="flex opacity-0 transition group-hover:opacity-100">
+            <button
+              className="btn btn-xs btn-circle btn-ghost"
+              aria-label="Move backward"
+              disabled={statusIndex <= 0}
+              onClick={() =>
+                void onMove(task.id, STATUSES[statusIndex - 1].id, 0)
+              }>
+              <PiCaretLeft />
+            </button>
+            <button
+              className="btn btn-xs btn-circle btn-ghost"
+              aria-label="Move forward"
+              disabled={statusIndex >= STATUSES.length - 1}
+              onClick={() =>
+                void onMove(task.id, STATUSES[statusIndex + 1].id, 0)
+              }>
+              <PiCaretRight />
+            </button>
+          </div>
+        ) : null}
       </div>
     </article>
   );
@@ -118,6 +122,7 @@ export default function BoardView({
   onOpenTask,
   onMoveTask,
   onNewTask,
+  canWrite = true,
 }: {
   tasks: Task[];
   projects: Project[];
@@ -128,6 +133,7 @@ export default function BoardView({
   onOpenTask: (task: Task) => void;
   onMoveTask: (id: string, status: string, position: number) => Promise<void>;
   onNewTask: () => void;
+  canWrite?: boolean;
 }) {
   const [dropStatus, setDropStatus] = useState<string | null>(null);
 
@@ -135,7 +141,7 @@ export default function BoardView({
     event.preventDefault();
     const id = event.dataTransfer.getData('text/openpm-task');
     setDropStatus(null);
-    if (!id) return;
+    if (!id || !canWrite) return;
     const position = tasks.filter((task) => task.status === status).length;
     void onMoveTask(id, status, position);
   }
@@ -159,9 +165,11 @@ export default function BoardView({
                 </option>
               ))}
             </select>
-            <button className="btn btn-primary" onClick={onNewTask}>
-              <PiPlus /> New work item
-            </button>
+            {canWrite ? (
+              <button className="btn btn-primary" onClick={onNewTask}>
+                <PiPlus /> New work item
+              </button>
+            ) : null}
           </>
         }
       />
@@ -170,9 +178,11 @@ export default function BoardView({
           title="No work items match"
           body="Create work or change the project filter to populate the board."
           action={
-            <button className="btn btn-primary" onClick={onNewTask}>
-              <PiPlus /> New work item
-            </button>
+            canWrite ? (
+              <button className="btn btn-primary" onClick={onNewTask}>
+                <PiPlus /> New work item
+              </button>
+            ) : undefined
           }
         />
       ) : (
@@ -206,12 +216,14 @@ export default function BoardView({
                       {columnTasks.length} items · {points} pts
                     </p>
                   </div>
-                  <button
-                    className="btn btn-xs btn-circle btn-ghost"
-                    aria-label={`Add to ${status.label}`}
-                    onClick={onNewTask}>
-                    <PiPlus />
-                  </button>
+                  {canWrite ? (
+                    <button
+                      className="btn btn-xs btn-circle btn-ghost"
+                      aria-label={`Add to ${status.label}`}
+                      onClick={onNewTask}>
+                      <PiPlus />
+                    </button>
+                  ) : null}
                 </header>
                 <div className="no-scrollbar min-h-24 flex-1 space-y-2 overflow-y-auto p-1">
                   {columnTasks.map((task) => (
@@ -225,6 +237,7 @@ export default function BoardView({
                       labels={labels}
                       onOpen={onOpenTask}
                       onMove={onMoveTask}
+                      canWrite={canWrite}
                     />
                   ))}
                   {!columnTasks.length ? (

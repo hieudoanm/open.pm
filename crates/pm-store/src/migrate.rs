@@ -97,6 +97,35 @@ pub fn migrate_db(conn: &Connection) -> Result<()> {
             created_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS users (
+            id            TEXT PRIMARY KEY,
+            email         TEXT UNIQUE NOT NULL,
+            name          TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            role          TEXT NOT NULL DEFAULT 'member',
+            member_id     TEXT REFERENCES members(id) ON DELETE SET NULL,
+            created_at    TEXT NOT NULL,
+            updated_at    TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS sessions (
+            token      TEXT PRIMARY KEY,
+            user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS attachments (
+            id           TEXT PRIMARY KEY,
+            task_id      TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            filename     TEXT NOT NULL,
+            content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+            size_bytes   INTEGER NOT NULL DEFAULT 0,
+            storage_path TEXT NOT NULL,
+            uploaded_by  TEXT REFERENCES members(id) ON DELETE SET NULL,
+            created_at   TEXT NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
         CREATE INDEX IF NOT EXISTS idx_sprints_project ON sprints(project_id);
         CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
@@ -105,7 +134,10 @@ pub fn migrate_db(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_tasks_sprint ON tasks(sprint_id);
         CREATE INDEX IF NOT EXISTS idx_tasks_due_date ON tasks(due_date);
         CREATE INDEX IF NOT EXISTS idx_comments_task ON comments(task_id);
-        CREATE INDEX IF NOT EXISTS idx_activity_created ON activity(created_at DESC);",
+        CREATE INDEX IF NOT EXISTS idx_activity_created ON activity(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+        CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+        CREATE INDEX IF NOT EXISTS idx_attachments_task ON attachments(task_id);",
     )
     .map_err(|error| AppError::Internal(format!("migrate: {error}")))?;
     Ok(())

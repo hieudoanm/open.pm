@@ -6,7 +6,10 @@ use pm_core::{
 };
 use rusqlite::Connection;
 
-use crate::{activity, dashboard, export, members, migrate_db, projects, seed, tasks, taxonomy};
+use crate::{
+    activity, attachments, auth, dashboard, export, members, migrate_db, projects, seed, tasks,
+    taxonomy,
+};
 
 fn connection() -> Connection {
     let conn = Connection::open_in_memory().expect("open in-memory database");
@@ -143,12 +146,12 @@ fn migrations_create_core_tables_and_are_idempotent() {
     migrate_db(&conn).expect("second migration");
     let count: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('members', 'projects', 'tasks', 'sprints', 'labels', 'comments', 'activity')",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('members', 'projects', 'tasks', 'sprints', 'labels', 'comments', 'activity', 'users', 'sessions', 'attachments')",
             [],
             |row| row.get(0),
         )
         .expect("count tables");
-    assert_eq!(count, 7);
+    assert_eq!(count, 10);
 }
 
 #[test]
@@ -715,4 +718,192 @@ fn store_error_mapping_distinguishes_conflicts_references_and_internal_errors() 
     let mapped = crate::write_error("direct SQL", sql_error);
     assert!(matches!(mapped, AppError::Internal(_)));
     assert!(!project.id.is_empty());
+}
+
+#[test]
+fn auth_users_validation_sessions_and_lifecycle_work() {
+    let conn = connection();
+    assert_eq!(auth::count_users(&conn).expect("count"), 0);
+
+    assert!(matches!(
+        auth::create_user(&conn, "Ada", "invalid", "hash", "admin", None),
+        Err(AppError::BadRequest(_))
+    ));
+    assert!(matches!(
+        auth::create_user(&conn, "Ada", "ada@example.com", "hash", "owner", None),
+        Err(AppError::BadRequest(_))
+    ));
+
+    let user = auth::create_user(
+        &conn,
+        "  Ada Lovelace  ",
+        "ADA@example.com",
+        "hash",
+        "admin",
+        None,
+    )
+    .expect("create user");
+    assert_eq!(user.email, "ada@example.com");
+    assert_eq!(user.name, "Ada Lovelace");
+    assert_eq!(auth::count_users(&conn).expect("count"), 1);
+    assert_eq!(auth::count_admins(&conn).expect("admins"), 1);
+    assert!(matches!(
+        auth::create_user(
+            &conn,
+            "Duplicate",
+            "ada@example.com",
+            "hash",
+            "member",
+            None
+        ),
+        Err(AppError::Conflict(_))
+    ));
+    assert_eq!(auth::list_users(&conn).expect("list").len(), 1);
+    assert_eq!(
+        auth::get_user(&conn, &user.id)
+            .expect("get")
+            .expect("user")
+            .id,
+        user.id
+    );
+    assert!(
+        auth::find_stored_user_by_email(&conn, "ada@EXAMPLE.com")
+            .expect("find")
+            .is_some()
+    );
+
+    let mut stored = auth::get_stored_user(&conn, &user.id)
+        .expect("stored")
+        .expect("user");
+    stored.user.name = "Grace Hopper".into();
+    stored.user.email = "GRACE@example.com".into();
+    stored.user.role = "member".into();
+    stored.password_hash = "new-hash".into();
+    let updated = auth::save_user(&conn, &stored).expect("save");
+    assert_eq!(updated.name, "Grace Hopper");
+    assert_eq!(updated.email, "grace@example.com");
+    assert_eq!(updated.role, "member");
+    assert_eq!(auth::count_admins(&conn).expect("admins"), 0);
+    stored.user.role = "owner".into();
+    assert!(matches!(
+        auth::save_user(&conn, &stored),
+        Err(AppError::BadRequest(_))
+    ));
+
+    let session = auth::create_session(&conn, &user.id).expect("session");
+    assert!(session.token.len() >= 32);
+    assert_eq!(
+        auth::user_for_session(&conn, &session.token)
+            .expect("session user")
+            .expect("user")
+            .id,
+        user.id
+    );
+    conn.execute(
+        "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES ('expired', ?1, '2020-01-01T00:00:00Z', '2020-01-02T00:00:00Z')",
+        rusqlite::params![user.id],
+    )
+    .expect("expired session");
+    assert!(
+        auth::user_for_session(&conn, "expired")
+            .expect("expired lookup")
+            .is_none()
+    );
+    assert!(auth::delete_session(&conn, &session.token).expect("delete session"));
+    assert!(
+        auth::user_for_session(&conn, &session.token)
+            .expect("deleted lookup")
+            .is_none()
+    );
+
+    let session = auth::create_session(&conn, &user.id).expect("second session");
+    auth::delete_sessions_for_user(&conn, &user.id).expect("delete user sessions");
+    assert!(
+        auth::user_for_session(&conn, &session.token)
+            .expect("deleted user session")
+            .is_none()
+    );
+    assert!(auth::delete_user(&conn, &user.id).expect("delete user"));
+    assert!(!auth::delete_user(&conn, &user.id).expect("delete missing"));
+}
+
+#[test]
+fn attachment_metadata_crud_validation_and_export_work() {
+    let conn = connection();
+    let (_member, project) = fixture(&conn);
+    let task = tasks::create_task(&conn, &task_request(&project.id, "Attachments")).expect("task");
+
+    let attachment = attachments::create_attachment(
+        &conn,
+        &attachments::NewAttachment {
+            id: "file-1".into(),
+            task_id: task.id.clone(),
+            filename: "spec.txt".into(),
+            content_type: "text/plain".into(),
+            size_bytes: 16,
+            storage_path: "attachments/file-1".into(),
+            uploaded_by: None,
+        },
+    )
+    .expect("create attachment");
+    assert_eq!(attachment.filename, "spec.txt");
+    assert_eq!(
+        attachments::get_attachment(&conn, "file-1")
+            .expect("get")
+            .expect("attachment")
+            .task_id,
+        task.id
+    );
+    assert_eq!(
+        attachments::list_attachments(&conn, &task.id)
+            .expect("list")
+            .len(),
+        1
+    );
+    assert_eq!(
+        attachments::list_all_attachments(&conn).expect("all").len(),
+        1
+    );
+    assert!(matches!(
+        attachments::create_attachment(
+            &conn,
+            &attachments::NewAttachment {
+                id: "file-2".into(),
+                task_id: "missing-task".into(),
+                filename: "bad.txt".into(),
+                content_type: "text/plain".into(),
+                size_bytes: 1,
+                storage_path: "attachments/file-2".into(),
+                uploaded_by: None,
+            },
+        ),
+        Err(AppError::BadRequest(_))
+    ));
+    assert!(matches!(
+        attachments::create_attachment(
+            &conn,
+            &attachments::NewAttachment {
+                id: "file-1".into(),
+                task_id: task.id.clone(),
+                filename: "duplicate.txt".into(),
+                content_type: "text/plain".into(),
+                size_bytes: 1,
+                storage_path: "attachments/file-1".into(),
+                uploaded_by: None,
+            },
+        ),
+        Err(AppError::Conflict(_))
+    ));
+
+    let export = export::export_workspace(&conn).expect("export");
+    assert_eq!(export.attachments.len(), 1);
+    assert!(export.users.is_empty());
+
+    assert!(attachments::delete_attachment(&conn, "file-1").expect("delete"));
+    assert!(!attachments::delete_attachment(&conn, "file-1").expect("delete missing"));
+    assert!(
+        attachments::list_all_attachments(&conn)
+            .expect("all")
+            .is_empty()
+    );
 }

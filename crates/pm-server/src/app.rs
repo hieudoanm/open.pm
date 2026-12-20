@@ -4,9 +4,9 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
-use axum::{Router, routing::get, routing::post};
+use axum::{Router, middleware, routing::get, routing::post};
 use pm_store::{ConnectionManager, data_dir, migrate_db, seed::seed_if_empty};
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::handlers;
@@ -15,6 +15,21 @@ use crate::state::AppState;
 pub fn app(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/api/health", get(handlers::health))
+        .route("/api/events", get(handlers::realtime::events))
+        .route("/api/auth/status", get(handlers::auth::status))
+        .route("/api/auth/setup", post(handlers::auth::setup))
+        .route("/api/auth/login", post(handlers::auth::login))
+        .route("/api/auth/logout", post(handlers::auth::logout))
+        .route("/api/auth/me", get(handlers::auth::me))
+        .route("/api/auth/password", post(handlers::auth::change_password))
+        .route(
+            "/api/auth/users",
+            get(handlers::auth::list_users).post(handlers::auth::create_user),
+        )
+        .route(
+            "/api/auth/users/{id}",
+            axum::routing::patch(handlers::auth::update_user).delete(handlers::auth::delete_user),
+        )
         .route("/api/dashboard", get(handlers::dashboard))
         .route("/api/export", get(handlers::export_workspace))
         .route("/api/seed", post(handlers::seed_workspace))
@@ -68,6 +83,18 @@ pub fn app(state: Arc<AppState>) -> Router {
         )
         .route("/api/tasks/{id}/move", post(handlers::tasks::move_task))
         .route(
+            "/api/tasks/{id}/attachments",
+            get(handlers::attachments::list).post(handlers::attachments::upload),
+        )
+        .route(
+            "/api/attachments/{id}/download",
+            get(handlers::attachments::download),
+        )
+        .route(
+            "/api/attachments/{id}",
+            axum::routing::delete(handlers::attachments::remove),
+        )
+        .route(
             "/api/tasks/{id}/comments",
             get(handlers::comments::list).post(handlers::comments::create),
         )
@@ -76,10 +103,39 @@ pub fn app(state: Arc<AppState>) -> Router {
             axum::routing::delete(handlers::comments::remove),
         )
         .route("/api/activity", get(handlers::activity))
-        .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024))
-        .layer(CorsLayer::permissive())
+        .layer(RequestBodyLimitLayer::new(25 * 1024 * 1024))
+        .layer(axum::extract::DefaultBodyLimit::max(25 * 1024 * 1024))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::auth::authenticate,
+        ))
+        .layer(cors_layer())
         .with_state(state)
         .fallback(static_or_not_found)
+}
+
+fn cors_layer() -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(|origin, _| {
+            origin.to_str().is_ok_and(|value| {
+                value.starts_with("http://localhost:")
+                    || value.starts_with("https://localhost:")
+                    || value.starts_with("http://127.0.0.1:")
+                    || value.starts_with("https://127.0.0.1:")
+            })
+        }))
+        .allow_methods([
+            axum::http::Method::GET,
+            axum::http::Method::POST,
+            axum::http::Method::PATCH,
+            axum::http::Method::DELETE,
+            axum::http::Method::OPTIONS,
+        ])
+        .allow_headers([
+            axum::http::header::CONTENT_TYPE,
+            axum::http::header::AUTHORIZATION,
+        ])
+        .allow_credentials(true)
 }
 
 fn api_not_found() -> Response {
@@ -186,7 +242,7 @@ pub async fn serve_http() {
     let listener = tokio::net::TcpListener::bind(&address)
         .await
         .expect("bind HTTP listener");
-    let state = Arc::new(AppState { db: pool });
+    let state = Arc::new(AppState::new(pool, data_dir.clone()));
 
     println!();
     println!("  OpenPM running at http://localhost:{port}");

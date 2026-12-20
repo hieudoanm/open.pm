@@ -5,6 +5,8 @@
 //! SQL in the API layer.
 
 pub mod activity;
+pub mod attachments;
+pub mod auth;
 pub mod connection;
 pub mod dashboard;
 pub mod export;

@@ -10,12 +10,14 @@ import {
   PiMoon,
   PiPlus,
   PiPulse,
+  PiShieldCheck,
+  PiSignOut,
   PiSun,
   PiUsers,
 } from 'react-icons/pi';
 
 import { API_URL } from '@/lib/api';
-import type { Project, Sprint, Task } from '@/lib/types';
+import type { Project, Sprint, Task, User } from '@/lib/types';
 import { useWorkspace } from '@/lib/useWorkspace';
 
 import ActivityView from './ActivityView';
@@ -31,6 +33,7 @@ import ProjectsView from './ProjectsView';
 import RoadmapView from './RoadmapView';
 import TableView from './TableView';
 import TaskDrawer from './TaskDrawer';
+import UsersView from './UsersView';
 import WorkloadView from './WorkloadView';
 
 type View =
@@ -40,7 +43,8 @@ type View =
   | 'table'
   | 'roadmap'
   | 'workload'
-  | 'activity';
+  | 'activity'
+  | 'users';
 
 const NAVIGATION: Array<{ id: View; label: string; icon: React.ReactNode }> = [
   { id: 'dashboard', label: 'Dashboard', icon: <PiChartLine /> },
@@ -52,7 +56,13 @@ const NAVIGATION: Array<{ id: View; label: string; icon: React.ReactNode }> = [
   { id: 'activity', label: 'Activity', icon: <PiPulse /> },
 ];
 
-export default function WorkspaceApp() {
+export default function WorkspaceApp({
+  user,
+  onLogout,
+}: {
+  user: User;
+  onLogout: () => Promise<void>;
+}) {
   const workspace = useWorkspace();
   const [view, setView] = useState<View>('dashboard');
   const [projectFilter, setProjectFilter] = useState('all');
@@ -69,6 +79,14 @@ export default function WorkspaceApp() {
     null
   );
   const [dark, setDark] = useState(false);
+  const canWrite = user.role === 'admin' || user.role === 'member';
+  const canAdmin = user.role === 'admin';
+  const navigation = canAdmin
+    ? [
+        ...NAVIGATION,
+        { id: 'users' as View, label: 'Users', icon: <PiShieldCheck /> },
+      ]
+    : NAVIGATION;
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -107,6 +125,7 @@ export default function WorkspaceApp() {
     : undefined;
 
   function openTaskModal(task?: Task) {
+    if (!canWrite) return;
     if (!workspace.projects.length) {
       setProjectModal({});
       return;
@@ -118,6 +137,7 @@ export default function WorkspaceApp() {
   }
 
   async function deleteProject(project: Project) {
+    if (!canAdmin) return;
     if (
       !window.confirm(
         `Delete ${project.name} and all of its work items? This cannot be undone.`
@@ -128,12 +148,14 @@ export default function WorkspaceApp() {
   }
 
   async function deleteTask(task: Task) {
+    if (!canWrite) return;
     if (!window.confirm(`Delete “${task.title}”?`)) return;
     await workspace.deleteTask(task.id);
     setSelectedTaskId(null);
   }
 
   async function deleteMember(memberId: string, name: string) {
+    if (!canAdmin) return;
     if (
       !window.confirm(
         `Remove ${name}? Their assigned work will become unassigned.`
@@ -144,6 +166,7 @@ export default function WorkspaceApp() {
   }
 
   async function deleteSprint(sprint: Sprint) {
+    if (!canAdmin) return;
     if (
       !window.confirm(
         `Delete ${sprint.name}? Work items will remain but lose this sprint assignment.`
@@ -169,6 +192,7 @@ export default function WorkspaceApp() {
               })
             }
             onDeleteProject={deleteProject}
+            canAdmin={canAdmin}
           />
         );
       case 'board':
@@ -183,6 +207,7 @@ export default function WorkspaceApp() {
             onOpenTask={(task) => setSelectedTaskId(task.id)}
             onMoveTask={workspace.moveTask}
             onNewTask={() => openTaskModal()}
+            canWrite={canWrite}
           />
         );
       case 'table':
@@ -196,6 +221,7 @@ export default function WorkspaceApp() {
             onOpenTask={(task) => setSelectedTaskId(task.id)}
             onUpdateTask={workspace.updateTask}
             onNewTask={() => openTaskModal()}
+            canWrite={canWrite}
           />
         );
       case 'roadmap':
@@ -214,6 +240,7 @@ export default function WorkspaceApp() {
             onNewSprint={() => setSprintModal({})}
             onEditSprint={(sprint) => setSprintModal({ sprint })}
             onDeleteSprint={deleteSprint}
+            canAdmin={canAdmin}
           />
         );
       case 'workload':
@@ -225,8 +252,13 @@ export default function WorkspaceApp() {
             onAddMember={() => setMemberModalOpen(true)}
             onDeleteMember={(member) => deleteMember(member.id, member.name)}
             onOpenTask={(task) => setSelectedTaskId(task.id)}
+            canAdmin={canAdmin}
           />
         );
+      case 'users':
+        return canAdmin ? (
+          <UsersView members={workspace.members} currentUser={user} />
+        ) : null;
       case 'activity':
         return (
           <ActivityView
@@ -249,6 +281,8 @@ export default function WorkspaceApp() {
             onOpenTask={(task) => setSelectedTaskId(task.id)}
             onNewTask={() => openTaskModal()}
             onNewProject={() => setProjectModal({})}
+            canWrite={canWrite}
+            canAdmin={canAdmin}
           />
         );
     }
@@ -283,7 +317,7 @@ export default function WorkspaceApp() {
           </div>
 
           <nav className="no-scrollbar mt-5 flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
-            {NAVIGATION.map((item) => (
+            {navigation.map((item) => (
               <button
                 key={item.id}
                 className={`btn btn-sm lg:btn-md justify-start gap-3 border-0 font-medium ${view === item.id ? 'btn-primary' : 'btn-ghost'}`}
@@ -312,11 +346,25 @@ export default function WorkspaceApp() {
           </div>
 
           <div className="mt-auto hidden space-y-3 pt-6 lg:block">
-            <button
-              className="btn btn-primary w-full"
-              onClick={() => openTaskModal()}>
-              <PiPlus /> New work item
-            </button>
+            {canWrite ? (
+              <button
+                className="btn btn-primary w-full"
+                onClick={() => openTaskModal()}>
+                <PiPlus /> New work item
+              </button>
+            ) : null}
+            <div className="rounded-box border-base-300 bg-base-200/60 flex items-center justify-between gap-3 border p-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{user.name}</p>
+                <p className="text-base-content/50 text-xs capitalize">{user.role}</p>
+              </div>
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => void onLogout()}
+                aria-label="Sign out">
+                <PiSignOut /> Sign out
+              </button>
+            </div>
             <div className="rounded-box border-base-300 bg-base-200/60 text-base-content/55 border p-3 text-xs leading-5">
               <p className="text-base-content font-semibold">API</p>
               <p className="break-all">{API_URL}</p>
@@ -377,10 +425,12 @@ export default function WorkspaceApp() {
           onDelete={deleteTask}
           onUpdate={workspace.updateTask}
           onChanged={workspace.refresh}
+          currentUser={user}
+          canWrite={canWrite}
         />
       ) : null}
 
-      {taskModal ? (
+      {taskModal && canWrite ? (
         <TaskFormModal
           task={taskModal.task}
           defaultProjectId={taskModal.defaultProjectId}
@@ -397,7 +447,7 @@ export default function WorkspaceApp() {
         />
       ) : null}
 
-      {projectModal ? (
+      {projectModal && canAdmin ? (
         <ProjectFormModal
           project={projectModal.project}
           members={workspace.members}
@@ -410,14 +460,14 @@ export default function WorkspaceApp() {
         />
       ) : null}
 
-      {memberModalOpen ? (
+      {memberModalOpen && canAdmin ? (
         <MemberFormModal
           onSubmit={workspace.createMember}
           onClose={() => setMemberModalOpen(false)}
         />
       ) : null}
 
-      {sprintModal ? (
+      {sprintModal && canAdmin ? (
         <SprintFormModal
           sprint={sprintModal.sprint}
           projects={workspace.projects}

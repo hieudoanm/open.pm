@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { api, patch, post, remove } from './api';
+import { API_URL, api, patch, post, remove } from './api';
 import type {
   Activity,
   CreateMemberInput,
@@ -105,6 +105,26 @@ export function useWorkspace(): WorkspaceState {
     });
     return () => {
       cancelled = true;
+    };
+  }, [load]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('EventSource' in window)) return;
+    let timer: number | undefined;
+    const scheduleRefresh = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void load(false);
+      }, 250);
+    };
+    const source = new EventSource(`${API_URL}/api/events`, {
+      withCredentials: true,
+    });
+    source.addEventListener('workspace', scheduleRefresh);
+    return () => {
+      window.clearTimeout(timer);
+      source.removeEventListener('workspace', scheduleRefresh);
+      source.close();
     };
   }, [load]);
 

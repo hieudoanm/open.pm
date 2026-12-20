@@ -4,9 +4,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Json;
 use pm_core::{CreateProjectRequest, Project, Result, UpdateProjectRequest};
-use pm_store::{activity, projects};
+use pm_store::{activity, attachments, projects, tasks};
 
-use super::{connection, not_found};
+use super::{attachments::remove_attachment_file, connection, not_found};
 use crate::state::AppState;
 
 pub async fn list(State(state): State<Arc<AppState>>) -> Result<Json<Vec<Project>>> {
@@ -66,8 +66,27 @@ pub async fn remove(
 ) -> Result<StatusCode> {
     let conn = connection(&state).await?;
     let project = projects::get_project(&conn, &id)?.ok_or_else(|| not_found("project"))?;
+    let project_tasks = tasks::list_tasks(
+        &conn,
+        &pm_core::TaskListQuery {
+            project_id: Some(id.clone()),
+            status: None,
+            assignee_id: None,
+            sprint_id: None,
+            search: None,
+        },
+    )?;
+    let task_ids: std::collections::HashSet<&str> =
+        project_tasks.iter().map(|task| task.id.as_str()).collect();
+    let files: Vec<pm_core::Attachment> = attachments::list_all_attachments(&conn)?
+        .into_iter()
+        .filter(|attachment| task_ids.contains(attachment.task_id.as_str()))
+        .collect();
     if !projects::delete_project(&conn, &id)? {
         return Err(not_found("project"));
+    }
+    for file in files {
+        remove_attachment_file(&state.data_dir, &file.storage_path).await;
     }
     activity::record_activity(
         &conn,

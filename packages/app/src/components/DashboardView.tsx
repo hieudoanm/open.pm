@@ -66,6 +66,8 @@ export default function DashboardView({
   onOpenTask,
   onNewTask,
   onNewProject,
+  canWrite = true,
+  canAdmin = true,
 }: {
   dashboard: Dashboard | null;
   projects: Project[];
@@ -75,6 +77,8 @@ export default function DashboardView({
   onOpenTask: (task: Task) => void;
   onNewTask: () => void;
   onNewProject: () => void;
+  canWrite?: boolean;
+  canAdmin?: boolean;
 }) {
   if (!dashboard) {
     return (
@@ -101,12 +105,16 @@ export default function DashboardView({
         description="A concise operational view of projects, open work, capacity and recent decisions."
         actions={
           <>
-            <button className="btn btn-outline" onClick={onNewProject}>
-              <PiFolderOpen /> New project
-            </button>
-            <button className="btn btn-primary" onClick={onNewTask}>
-              <PiPlus /> New work item
-            </button>
+            {canAdmin ? (
+              <button className="btn btn-outline" onClick={onNewProject}>
+                <PiFolderOpen /> New project
+              </button>
+            ) : null}
+            {canWrite ? (
+              <button className="btn btn-primary" onClick={onNewTask}>
+                <PiPlus /> New work item
+              </button>
+            ) : null}
           </>
         }
       />

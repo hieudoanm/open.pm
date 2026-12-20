@@ -23,23 +23,37 @@ Open `http://localhost:8080`. The API is available beneath the same origin at
 `NEXT_PUBLIC_PM_API_URL` before `pnpm build` only when intentionally hosting the
 API elsewhere.
 
+## First-run setup
+
+On a fresh installation, the UI presents a one-time setup screen that creates
+the initial administrator account (name, email and a password of at least eight
+characters). Additional users are created from the in-app Users screen by an
+administrator; there is no public sign-up. For scripted provisioning, the same
+flow is available through `POST /api/auth/setup` exactly once.
+
 ## Data and backups
 
-The only required persistent state is the SQLite data directory:
+The required persistent state lives in the SQLite data directory:
 
 ```text
 $PM_DATA/open-pm.db
 $PM_DATA/open-pm.db-wal
 $PM_DATA/open-pm.db-shm
+$PM_DATA/attachments/
 ```
 
-Default: `~/.open.pm`.
+Default: `~/.open.pm`. The `attachments` directory contains uploaded file
+bytes keyed by attachment id; metadata lives in SQLite. Back up both together.
 
 A live logical export can be created without stopping the service:
 
 ```bash
 PM_DATA=/var/lib/openpm pm export /backups/openpm-$(date +%F).json
 ```
+
+The export contains users (without password hashes), attachment metadata and
+all workspace content, but not attachment file bytes — archive
+`$PM_DATA/attachments/` alongside it for a complete backup.
 
 For byte-level SQLite backups, prefer SQLite's backup semantics or copy all
 three database files while the service is stopped.
@@ -123,17 +137,25 @@ in the default deployment.
 
 ## Security posture
 
+The application ships with built-in authentication and role-based access
+control:
+
+- passwords are hashed with bcrypt
+- sessions are random tokens stored server-side with 30-day expiry, delivered
+  in an `HttpOnly` cookie or returned for bearer-token clients
+- roles (`admin`, `member`, `viewer`) are enforced by middleware on every API
+  route
+- CORS is restricted to localhost development origins
+
 Current limitations are explicit:
 
-- no built-in authentication or authorization yet
 - no per-workspace tenancy yet
-- permissive CORS for development flexibility
+- no rate limiting or lockout on repeated login attempts yet
 - comments and activity are not immutable audit storage
 
-Do not expose the unauthenticated API directly to the public internet. Put the
-service behind authentication at the reverse proxy, a VPN, mTLS or your
-organization's identity-aware access layer. Authentication and authorization are
-the natural first major product roadmap items.
+Internet-facing deployments should still terminate TLS at a reverse proxy. For
+highly exposed environments consider additional network-level access controls
+(VPN or identity-aware proxy) as defense in depth.
 
 ## Upgrades
 

@@ -11,15 +11,18 @@ import {
   secondProject,
   sprint,
   task,
+  user,
+  viewerUser,
   workspaceData,
 } from '@/test/fixtures';
 
 import WorkspaceApp from './WorkspaceApp';
 
-const { useWorkspaceMock, apiMock, postMock } = vi.hoisted(() => ({
+const { useWorkspaceMock, apiMock, postMock, removeMock } = vi.hoisted(() => ({
   useWorkspaceMock: vi.fn(),
   apiMock: vi.fn(),
   postMock: vi.fn(),
+  removeMock: vi.fn(),
 }));
 
 vi.mock('@/lib/useWorkspace', () => ({
@@ -30,6 +33,7 @@ vi.mock('@/lib/api', () => ({
   API_URL: 'http://localhost:8080',
   api: apiMock,
   post: postMock,
+  remove: removeMock,
 }));
 
 function workspaceState(
@@ -92,23 +96,30 @@ function installBrowserMocks() {
 
 installBrowserMocks();
 
+function renderWorkspace(currentUser = user) {
+  return render(
+    <WorkspaceApp user={currentUser} onLogout={vi.fn().mockResolvedValue(undefined)} />
+  );
+}
+
 describe('WorkspaceApp', () => {
   beforeEach(() => {
     window.localStorage.clear();
     document.documentElement.dataset.theme = '';
     apiMock.mockReset();
     postMock.mockReset();
+    removeMock.mockReset();
     apiMock.mockResolvedValue([]);
     useWorkspaceMock.mockReset();
     useWorkspaceMock.mockReturnValue(workspaceState());
   });
 
   it('renders loading, error and mutation states', () => {
-    const { rerender } = render(<WorkspaceApp />);
+    const { rerender } = renderWorkspace();
     useWorkspaceMock.mockReturnValue(
       workspaceState({ loading: true, mutating: true, error: 'offline' })
     );
-    rerender(<WorkspaceApp />);
+    rerender(<WorkspaceApp user={user} onLogout={vi.fn()} />);
 
     expect(screen.getByText('Loading workspace…')).toBeTruthy();
     expect(screen.getByText('OpenPM API unavailable')).toBeTruthy();
@@ -117,7 +128,7 @@ describe('WorkspaceApp', () => {
   });
 
   it('navigates every workspace view and toggles the theme', async () => {
-    render(<WorkspaceApp />);
+    renderWorkspace();
 
     await waitFor(() =>
       expect(document.documentElement.dataset.theme).toBe('openpm-light')
@@ -148,7 +159,7 @@ describe('WorkspaceApp', () => {
   });
 
   it('opens and closes task details from work', async () => {
-    render(<WorkspaceApp />);
+    renderWorkspace();
     fireEvent.click(screen.getByText('Overdue bug'));
 
     expect(
@@ -165,7 +176,7 @@ describe('WorkspaceApp', () => {
   it('creates and edits work items through workspace mutations', async () => {
     const state = workspaceState();
     useWorkspaceMock.mockReturnValue(state);
-    render(<WorkspaceApp />);
+    renderWorkspace();
 
     fireEvent.click(
       screen.getAllByRole('button', { name: /New work item/ })[0]
@@ -194,7 +205,7 @@ describe('WorkspaceApp', () => {
   it('creates projects and opens a project form instead when no project exists', async () => {
     const state = workspaceState();
     useWorkspaceMock.mockReturnValue(state);
-    const { unmount } = render(<WorkspaceApp />);
+    const { unmount } = renderWorkspace();
 
     fireEvent.click(screen.getByRole('button', { name: /New project/ }));
     fireEvent.change(screen.getByLabelText('Key'), {
@@ -214,7 +225,7 @@ describe('WorkspaceApp', () => {
     useWorkspaceMock.mockReturnValue(
       workspaceState({ projects: [], tasks: [] })
     );
-    render(<WorkspaceApp />);
+    renderWorkspace();
     fireEvent.click(
       screen.getAllByRole('button', { name: /New work item/ })[0]
     );
@@ -225,7 +236,7 @@ describe('WorkspaceApp', () => {
     const state = workspaceState();
     useWorkspaceMock.mockReturnValue(state);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<WorkspaceApp />);
+    renderWorkspace();
     fireEvent.click(screen.getByRole('button', { name: /Projects/ }));
 
     fireEvent.click(screen.getAllByText('Archive')[0]);
@@ -254,7 +265,7 @@ describe('WorkspaceApp', () => {
     const state = workspaceState();
     useWorkspaceMock.mockReturnValue(state);
     vi.spyOn(window, 'confirm').mockReturnValue(false);
-    render(<WorkspaceApp />);
+    renderWorkspace();
     fireEvent.click(screen.getByRole('button', { name: /Projects/ }));
 
     fireEvent.click(screen.getAllByText('Delete')[0]);
@@ -264,7 +275,7 @@ describe('WorkspaceApp', () => {
   it('forwards board movement and table updates', async () => {
     const state = workspaceState();
     useWorkspaceMock.mockReturnValue(state);
-    render(<WorkspaceApp />);
+    renderWorkspace();
 
     fireEvent.click(screen.getByRole('button', { name: /Board/ }));
     fireEvent.click(screen.getAllByLabelText('Move forward')[0]);
@@ -283,7 +294,7 @@ describe('WorkspaceApp', () => {
     const state = workspaceState();
     useWorkspaceMock.mockReturnValue(state);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<WorkspaceApp />);
+    renderWorkspace();
     fireEvent.click(screen.getByRole('button', { name: /Roadmap/ }));
 
     fireEvent.click(screen.getAllByRole('button', { name: /New sprint/ })[0]);
@@ -316,7 +327,7 @@ describe('WorkspaceApp', () => {
     const state = workspaceState();
     useWorkspaceMock.mockReturnValue(state);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<WorkspaceApp />);
+    renderWorkspace();
     fireEvent.click(screen.getByRole('button', { name: /Workload/ }));
 
     fireEvent.click(screen.getByRole('button', { name: /Add member/ }));
@@ -344,7 +355,7 @@ describe('WorkspaceApp', () => {
     const state = workspaceState();
     useWorkspaceMock.mockReturnValue(state);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<WorkspaceApp />);
+    renderWorkspace();
 
     fireEvent.click(screen.getByText('Overdue bug'));
     fireEvent.click(await screen.findByLabelText('Delete task'));
@@ -355,7 +366,7 @@ describe('WorkspaceApp', () => {
   });
 
   it('applies the project scope across filtered views', () => {
-    render(<WorkspaceApp />);
+    renderWorkspace();
 
     fireEvent.change(screen.getAllByDisplayValue('All projects')[0], {
       target: { value: project.id },
@@ -363,4 +374,44 @@ describe('WorkspaceApp', () => {
     fireEvent.click(screen.getByRole('button', { name: /Board/ }));
     expect(screen.getAllByDisplayValue('CORE — Core Platform').length).toBe(2);
   });
+
+  it('hides administration and mutation controls from viewers', async () => {
+    renderWorkspace(viewerUser);
+
+    expect(screen.queryByRole('button', { name: /Users/ })).not.toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: /New work item/ })
+    ).not.toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: /New project/ })
+    ).not.toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Projects/ }));
+    expect(screen.queryByLabelText('Project actions')).not.toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Board/ }));
+    expect(screen.queryAllByLabelText('Move forward')).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /Table/ }));
+    expect(screen.getByDisplayValue('To do')).toHaveProperty('disabled', true);
+
+    fireEvent.click(screen.getByText('Overdue bug'));
+    expect(await screen.findByText('Workflow')).toBeTruthy();
+    expect(screen.queryByLabelText('Edit task')).not.toBeTruthy();
+    expect(screen.queryByLabelText('Delete task')).not.toBeTruthy();
+    expect(screen.queryByLabelText('Upload')).not.toBeTruthy();
+  });
+
+  it('exposes user administration to admins and signs out', async () => {
+    const onLogout = vi.fn().mockResolvedValue(undefined);
+    render(<WorkspaceApp user={user} onLogout={onLogout} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Users/ }));
+    expect(await screen.findByText('Users and roles')).toBeTruthy();
+    expect(await screen.findByText('No users')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(onLogout).toHaveBeenCalled());
+  });
+
 });

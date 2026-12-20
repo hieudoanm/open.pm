@@ -10,10 +10,13 @@ use pm_store::{
 use crate::state::AppState;
 
 pub mod activity;
+pub mod attachments;
+pub mod auth;
 pub mod comments;
 pub mod labels;
 pub mod members;
 pub mod projects;
+pub mod realtime;
 pub mod sprints;
 pub mod tasks;
 

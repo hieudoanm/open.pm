@@ -1,0 +1,71 @@
+name: CI / Landing
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: ['master']
+    paths:
+      - 'packages/landing/**'
+      - '.github/workflows/ci-landing.yaml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+      - 'package.json'
+      - 'assets/**'
+  pull_request:
+    paths:
+      - 'packages/landing/**'
+      - '.github/workflows/ci-landing.yaml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+      - 'package.json'
+      - 'assets/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-landing-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  landing-build:
+    name: Landing - Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 12.30.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @open-pm/landing run lint
+      - run: pnpm --filter @open-pm/landing run typecheck
+      - run: pnpm --filter @open-pm/landing run test
+      - run: pnpm --filter @open-pm/landing run build
+      - name: Upload landing artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: packages/landing/out
+
+  landing-deploy:
+    name: Landing - Deploy
+    needs: landing-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v5.0.1
+        id: deployment

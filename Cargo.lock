@@ -1374,7 +1374,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "pm"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "pm-core",
  "pm-server",
@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "pm-core"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "axum",
  "serde",
@@ -1397,7 +1397,7 @@ dependencies = [
 
 [[package]]
 name = "pm-server"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "async-stream",
  "axum",
@@ -1426,7 +1426,7 @@ dependencies = [
 
 [[package]]
 name = "pm-store"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "chrono",
  "deadpool",

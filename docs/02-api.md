@@ -133,7 +133,7 @@ session cookie is included.
 {
   "status": "ok",
   "service": "open-pm",
-  "version": "0.1.0"
+  "version": "0.0.1"
 }
 ```
 

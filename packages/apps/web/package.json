@@ -1,6 +1,6 @@
 {
   "name": "@open-pm/app",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "private": true,
   "scripts": {
     "predev": "kill-port 3100",

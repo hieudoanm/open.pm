@@ -9,7 +9,7 @@ use crate::{internal, now, write_error};
 
 const SPRINT_COLS: &str =
     "id, project_id, name, goal, status, start_date, end_date, created_at, updated_at";
-const LABEL_COLS: &str = "id, name, color, created_at, updated_at";
+const LABEL_COLS: &str = "id, workspace_id, name, color, created_at, updated_at";
 
 fn row_to_sprint(row: &rusqlite::Row) -> rusqlite::Result<Sprint> {
     Ok(Sprint {
@@ -28,10 +28,11 @@ fn row_to_sprint(row: &rusqlite::Row) -> rusqlite::Result<Sprint> {
 fn row_to_label(row: &rusqlite::Row) -> rusqlite::Result<Label> {
     Ok(Label {
         id: row.get(0)?,
-        name: row.get(1)?,
-        color: row.get(2)?,
-        created_at: row.get(3)?,
-        updated_at: row.get(4)?,
+        workspace_id: row.get(1)?,
+        name: row.get(2)?,
+        color: row.get(3)?,
+        created_at: row.get(4)?,
+        updated_at: row.get(5)?,
     })
 }
 
@@ -163,7 +164,11 @@ pub fn delete_sprint(conn: &Connection, id: &str) -> Result<bool> {
     Ok(count > 0)
 }
 
-pub fn create_label(conn: &Connection, request: &CreateLabelRequest) -> Result<Label> {
+pub fn create_label(
+    conn: &Connection,
+    workspace_id: &str,
+    request: &CreateLabelRequest,
+) -> Result<Label> {
     if request.name.trim().is_empty() {
         return Err(pm_core::AppError::BadRequest(
             "label name is required".into(),
@@ -172,15 +177,17 @@ pub fn create_label(conn: &Connection, request: &CreateLabelRequest) -> Result<L
     let timestamp = now();
     let label = Label {
         id: Uuid::new_v4().to_string(),
+        workspace_id: workspace_id.to_string(),
         name: request.name.trim().to_string(),
         color: request.color.clone(),
         created_at: timestamp.clone(),
         updated_at: timestamp,
     };
     conn.execute(
-        "INSERT INTO labels (id, name, color, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO labels (id, workspace_id, name, color, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             label.id,
+            label.workspace_id,
             label.name,
             label.color,
             label.created_at,
@@ -191,14 +198,14 @@ pub fn create_label(conn: &Connection, request: &CreateLabelRequest) -> Result<L
     Ok(label)
 }
 
-pub fn list_labels(conn: &Connection) -> Result<Vec<Label>> {
+pub fn list_labels(conn: &Connection, workspace_id: &str) -> Result<Vec<Label>> {
     let mut statement = conn
         .prepare(&format!(
-            "SELECT {LABEL_COLS} FROM labels ORDER BY name COLLATE NOCASE"
+            "SELECT {LABEL_COLS} FROM labels WHERE workspace_id = ?1 ORDER BY name COLLATE NOCASE"
         ))
         .map_err(|error| internal("prepare labels", error))?;
     let rows = statement
-        .query_map([], row_to_label)
+        .query_map(params![workspace_id], row_to_label)
         .map_err(|error| internal("query labels", error))?;
     let mut labels = Vec::new();
     for row in rows {

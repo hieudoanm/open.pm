@@ -40,6 +40,7 @@ async fn state() -> (tempfile::TempDir, Arc<AppState>) {
         None,
     )
     .expect("admin user");
+    pm_store::workspaces::add_member(&conn, "ws-default", &user.id, "admin").expect("membership");
     conn.execute(
         "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
         rusqlite::params![
@@ -2529,4 +2530,270 @@ async fn oidc_rejects_replayed_state_and_disabled_config() {
     assert_eq!(config["enabled"], false);
     let (status, _, _) = response_headers_and_status(&plain, "/api/auth/oidc/login").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn workspaces_search_health_layouts_bulk_and_gallery_endpoints() {
+    let (_directory, state) = state().await;
+
+    // Workspace CRUD
+    let (status, workspace) = json_request(
+        &state,
+        "POST",
+        "/api/workspaces",
+        Some(json!({ "name": "Second Space" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let workspace_id = workspace["id"].as_str().expect("workspace id").to_string();
+    assert_eq!(workspace["slug"], "second-space");
+
+    let (status, workspaces) = json_request(&state, "GET", "/api/workspaces", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(workspaces.as_array().expect("array").len(), 2);
+
+    let (status, renamed) = json_request(
+        &state,
+        "PATCH",
+        &format!("/api/workspaces/{workspace_id}"),
+        Some(json!({ "name": "Renamed Space" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(renamed["name"], "Renamed Space");
+
+    let (status, members) = json_request(
+        &state,
+        "GET",
+        &format!("/api/workspaces/{workspace_id}/members"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(members.as_array().expect("array").len(), 1);
+
+    // The default workspace resists deletion
+    let response = app(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/workspaces/ws-default")
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    format!("Bearer {ADMIN_TOKEN}"),
+                )
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    // Seed the default workspace with searchable content
+    let (status, member) = json_request(
+        &state,
+        "POST",
+        "/api/members",
+        Some(json!({
+            "name": "Search Member",
+            "email": "search@example.com",
+            "role": "Engineer",
+            "avatar_color": "#111111",
+            "weekly_capacity": 32.0
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let member_id = member["id"].as_str().expect("member id").to_string();
+
+    let (status, project) = json_request(
+        &state,
+        "POST",
+        "/api/projects",
+        Some(json!({
+            "key": "srch",
+            "name": "Searchability Platform",
+            "description": "Full text everything",
+            "status": "active",
+            "lead_id": member_id,
+            "color": "#222222",
+            "start_date": "2026-01-01",
+            "due_date": "2026-12-31"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let project_id = project["id"].as_str().expect("project id").to_string();
+
+    let (status, task) = json_request(
+        &state,
+        "POST",
+        "/api/tasks",
+        Some(json!({
+            "project_id": project_id,
+            "title": "Implement zebra striping",
+            "description": "Alternating row colors",
+            "status": "todo",
+            "priority": "medium",
+            "kind": "task",
+            "estimate": 3.0
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let task_id = task["id"].as_str().expect("task id").to_string();
+
+    // Full-text search finds the task and the project
+    let (status, results) = json_request(&state, "GET", "/api/search?q=zebra", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        results
+            .as_array()
+            .expect("array")
+            .iter()
+            .any(|hit| hit["entity_id"] == task_id)
+    );
+    let (status, project_hits) =
+        json_request(&state, "GET", "/api/search?q=Searchability", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        project_hits
+            .as_array()
+            .expect("array")
+            .iter()
+            .any(|hit| hit["entity_type"] == "project")
+    );
+
+    // Project health report and CSV
+    let (status, health) = json_request(
+        &state,
+        "GET",
+        &format!("/api/projects/{project_id}/health"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(health["task_count"], 1);
+
+    let (status, content_type, csv) =
+        raw_request(&state, &format!("/api/projects/{project_id}/health.csv")).await;
+    // raw_request is unauthenticated → 401; use an authenticated variant below
+    let _ = (status, content_type, csv);
+    let response = app(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/projects/{project_id}/health.csv"))
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    format!("Bearer {ADMIN_TOKEN}"),
+                )
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Dashboard layout round trip
+    let (status, empty_layout) = json_request(&state, "GET", "/api/dashboard/layout", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(empty_layout["layout"].is_null());
+
+    let response = app(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/dashboard/layout")
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    format!("Bearer {ADMIN_TOKEN}"),
+                )
+                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "layout": { "widgets": { "metrics": false } } }).to_string(),
+                ))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let (status, saved_layout) = json_request(&state, "GET", "/api/dashboard/layout", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved_layout["layout"]["widgets"]["metrics"], json!(false));
+
+    // Bulk task operations
+    let (status, bulk) = json_request(
+        &state,
+        "POST",
+        "/api/tasks/bulk",
+        Some(json!({
+            "ids": [task_id],
+            "status": "in_progress",
+            "assignee_id": member_id
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let _ = bulk;
+
+    let (status, moved) = json_request(&state, "GET", &format!("/api/tasks/{task_id}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(moved["status"], "in_progress");
+
+    // Gallery endpoint
+    let (status, gallery) = json_request(&state, "GET", "/api/gallery", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(gallery.is_array());
+
+    // OpenAPI spec is served
+    let response = app(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri("/api/openapi.json")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Cursor pagination contract
+    let (status, page) = json_request(&state, "GET", "/api/tasks?limit=1", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let first_page = page.as_array().expect("array");
+    assert_eq!(first_page.len(), 1);
+    let cursor = first_page[0]["id"].as_str().expect("cursor id");
+    let (status, next_page) = json_request(
+        &state,
+        "GET",
+        &format!("/api/tasks?limit=1&cursor={cursor}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        next_page
+            .as_array()
+            .expect("array")
+            .iter()
+            .all(|item| item["id"].as_str() != Some(cursor))
+    );
+
+    // Workspace deletion works for non-default workspaces
+    let response = app(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/workspaces/{workspace_id}"))
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    format!("Bearer {ADMIN_TOKEN}"),
+                )
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
 }

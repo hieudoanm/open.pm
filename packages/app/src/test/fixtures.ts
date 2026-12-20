@@ -4,6 +4,7 @@ import type {
   Dashboard,
   Label,
   Member,
+  Milestone,
   Project,
   Sprint,
   Task,
@@ -247,4 +248,14 @@ export const workspaceData = {
   tasks: [task, overdueTask, doneTask],
   activity: [activity],
   dashboard,
+};
+
+export const milestone: Milestone = {
+  id: 'ms-1',
+  project_id: 'proj-1',
+  name: 'Beta release',
+  date: '2026-03-01',
+  color: '#d97706',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
 };

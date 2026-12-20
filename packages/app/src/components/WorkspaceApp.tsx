@@ -7,6 +7,7 @@ import {
   PiColumns,
   PiFolderOpen,
   PiGear,
+  PiImageSquare,
   PiListChecks,
   PiMagnifyingGlass,
   PiMoon,
@@ -24,8 +25,12 @@ import { useWorkspace } from '@/lib/useWorkspace';
 
 import ActivityView from './ActivityView';
 import BoardView from './BoardView';
+import CalendarView from './CalendarView';
 import CommandPalette, { useGlobalShortcuts } from './CommandPalette';
 import DashboardView from './DashboardView';
+import GalleryView from './GalleryView';
+import SearchView from './SearchView';
+import WorkspaceSwitcher from './WorkspaceSwitcher';
 import {
   MemberFormModal,
   MilestoneFormModal,
@@ -48,7 +53,10 @@ type View =
   | 'board'
   | 'table'
   | 'roadmap'
+  | 'calendar'
   | 'workload'
+  | 'search'
+  | 'gallery'
   | 'activity'
   | 'users'
   | 'settings';
@@ -59,7 +67,10 @@ const NAVIGATION: Array<{ id: View; label: string; icon: React.ReactNode }> = [
   { id: 'board', label: 'Board', icon: <PiColumns /> },
   { id: 'table', label: 'Table', icon: <PiListChecks /> },
   { id: 'roadmap', label: 'Roadmap', icon: <PiCalendarBlank /> },
+  { id: 'calendar', label: 'Calendar', icon: <PiCalendarBlank /> },
   { id: 'workload', label: 'Workload', icon: <PiUsers /> },
+  { id: 'search', label: 'Search', icon: <PiMagnifyingGlass /> },
+  { id: 'gallery', label: 'Files', icon: <PiImageSquare /> },
   { id: 'activity', label: 'Activity', icon: <PiPulse /> },
 ];
 
@@ -288,6 +299,27 @@ export default function WorkspaceApp({
             canAdmin={canAdmin}
           />
         );
+      case 'calendar':
+        return (
+          <CalendarView
+            tasks={filteredTasks}
+            milestones={workspace.milestones.filter(
+              (milestone) =>
+                projectFilter === 'all' || milestone.project_id === projectFilter
+            )}
+            projects={workspace.projects}
+            onOpenTask={(taskId) => setSelectedTaskId(taskId)}
+          />
+        );
+      case 'search':
+        return (
+          <SearchView
+            projects={workspace.projects}
+            onOpenTask={(taskId) => setSelectedTaskId(taskId)}
+          />
+        );
+      case 'gallery':
+        return <GalleryView projects={workspace.projects} />;
       case 'users':
         return canAdmin ? (
           <UsersView members={workspace.members} currentUser={user} />
@@ -368,7 +400,16 @@ export default function WorkspaceApp({
             </div>
           </div>
 
-          <nav className="no-scrollbar mt-5 flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
+          <div className="mt-3">
+            <WorkspaceSwitcher
+              onSwitch={() => {
+                void workspace.refresh();
+                setProjectFilter('all');
+              }}
+            />
+          </div>
+
+          <nav className="no-scrollbar mt-3 flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
             {navigation.map((item) => (
               <button
                 key={item.id}

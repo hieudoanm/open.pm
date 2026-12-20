@@ -4,6 +4,7 @@ import type { Dashboard, Member, Task } from '@/lib/types';
 import { clamp, formatDate, isOverdue } from '@/lib/workflow';
 
 import { Avatar, EmptyState, PageHeader, PriorityBadge } from './ui';
+import WorkloadHeatmap from './WorkloadHeatmap';
 
 export default function WorkloadView({
   members,
@@ -36,6 +37,7 @@ export default function WorkloadView({
           ) : null
         }
       />
+      <WorkloadHeatmap members={members} tasks={tasks} />
       {!members.length ? (
         <EmptyState
           title="No team members"

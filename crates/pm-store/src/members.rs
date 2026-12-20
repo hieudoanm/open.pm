@@ -4,22 +4,28 @@ use uuid::Uuid;
 
 use crate::{internal, now, write_error};
 
-const COLS: &str = "id, name, email, role, avatar_color, weekly_capacity, created_at, updated_at";
+const COLS: &str =
+    "id, workspace_id, name, email, role, avatar_color, weekly_capacity, created_at, updated_at";
 
 fn row_to_member(row: &rusqlite::Row) -> rusqlite::Result<Member> {
     Ok(Member {
         id: row.get(0)?,
-        name: row.get(1)?,
-        email: row.get(2)?,
-        role: row.get(3)?,
-        avatar_color: row.get(4)?,
-        weekly_capacity: row.get(5)?,
-        created_at: row.get(6)?,
-        updated_at: row.get(7)?,
+        workspace_id: row.get(1)?,
+        name: row.get(2)?,
+        email: row.get(3)?,
+        role: row.get(4)?,
+        avatar_color: row.get(5)?,
+        weekly_capacity: row.get(6)?,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
     })
 }
 
-pub fn create_member(conn: &Connection, request: &CreateMemberRequest) -> Result<Member> {
+pub fn create_member(
+    conn: &Connection,
+    workspace_id: &str,
+    request: &CreateMemberRequest,
+) -> Result<Member> {
     if request.name.trim().is_empty() {
         return Err(pm_core::AppError::BadRequest(
             "member name is required".into(),
@@ -28,6 +34,7 @@ pub fn create_member(conn: &Connection, request: &CreateMemberRequest) -> Result
     let timestamp = now();
     let member = Member {
         id: Uuid::new_v4().to_string(),
+        workspace_id: workspace_id.to_string(),
         name: request.name.trim().to_string(),
         email: request.email.trim().to_string(),
         role: request.role.trim().to_string(),
@@ -41,10 +48,11 @@ pub fn create_member(conn: &Connection, request: &CreateMemberRequest) -> Result
         updated_at: timestamp,
     };
     conn.execute(
-        "INSERT INTO members (id, name, email, role, avatar_color, weekly_capacity, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO members (id, workspace_id, name, email, role, avatar_color, weekly_capacity, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             member.id,
+            member.workspace_id,
             member.name,
             member.email,
             member.role,
@@ -72,14 +80,14 @@ pub fn get_member(conn: &Connection, id: &str) -> Result<Option<Member>> {
     }
 }
 
-pub fn list_members(conn: &Connection) -> Result<Vec<Member>> {
+pub fn list_members(conn: &Connection, workspace_id: &str) -> Result<Vec<Member>> {
     let mut statement = conn
         .prepare(&format!(
-            "SELECT {COLS} FROM members ORDER BY name COLLATE NOCASE"
+            "SELECT {COLS} FROM members WHERE workspace_id = ?1 ORDER BY name COLLATE NOCASE"
         ))
         .map_err(|error| internal("prepare members", error))?;
     let rows = statement
-        .query_map([], row_to_member)
+        .query_map(params![workspace_id], row_to_member)
         .map_err(|error| internal("query members", error))?;
     let mut members = Vec::new();
     for row in rows {

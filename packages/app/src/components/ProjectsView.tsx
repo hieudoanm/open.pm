@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import {
   PiArchive,
   PiDotsThreeVertical,
+  PiHeartbeat,
   PiPencilSimple,
   PiPlus,
   PiTrash,
@@ -9,6 +11,7 @@ import {
 import type { Dashboard, Member, Project } from '@/lib/types';
 import { formatDate, memberById, progress } from '@/lib/workflow';
 
+import HealthModal from './HealthModal';
 import { Avatar, EmptyState, PageHeader } from './ui';
 
 export default function ProjectsView({
@@ -30,6 +33,7 @@ export default function ProjectsView({
   onDeleteProject: (project: Project) => Promise<void>;
   canAdmin?: boolean;
 }) {
+  const [healthProject, setHealthProject] = useState<Project | null>(null);
   return (
     <div>
       <PageHeader
@@ -97,6 +101,11 @@ export default function ProjectsView({
                         tabIndex={0}
                         className="dropdown-content menu rounded-box border-base-300 bg-base-100 z-20 w-44 border p-2 shadow-lg">
                         <li>
+                          <button onClick={() => setHealthProject(project)}>
+                            <PiHeartbeat /> Health report
+                          </button>
+                        </li>
+                        <li>
                           <button onClick={() => onEditProject(project)}>
                             <PiPencilSimple /> Edit
                           </button>
@@ -159,6 +168,12 @@ export default function ProjectsView({
           })}
         </div>
       )}
+      {healthProject ? (
+        <HealthModal
+          project={healthProject}
+          onClose={() => setHealthProject(null)}
+        />
+      ) : null}
     </div>
   );
 }

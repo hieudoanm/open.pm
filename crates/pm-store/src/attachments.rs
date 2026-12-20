@@ -89,6 +89,46 @@ pub fn list_attachments(conn: &Connection, task_id: &str) -> Result<Vec<Attachme
     Ok(attachments)
 }
 
+/// Gallery view: every attachment in a workspace, newest first, joined with
+/// its task title and project id so the UI can link back to the work item.
+pub fn list_workspace_attachments(
+    conn: &Connection,
+    workspace_id: &str,
+) -> Result<Vec<serde_json::Value>> {
+    let mut statement = conn
+        .prepare(
+            "SELECT a.id, a.task_id, a.filename, a.content_type, a.size_bytes, a.storage_path,
+                    a.uploaded_by, a.created_at, t.title, t.project_id
+             FROM attachments a
+             JOIN tasks t ON t.id = a.task_id
+             JOIN projects p ON p.id = t.project_id
+             WHERE p.workspace_id = ?1
+             ORDER BY a.created_at DESC",
+        )
+        .map_err(|error| internal("prepare workspace attachments", error))?;
+    let rows = statement
+        .query_map(rusqlite::params![workspace_id], |row| {
+            Ok(serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "task_id": row.get::<_, String>(1)?,
+                "filename": row.get::<_, String>(2)?,
+                "content_type": row.get::<_, String>(3)?,
+                "size_bytes": row.get::<_, i64>(4)?,
+                "storage_path": row.get::<_, String>(5)?,
+                "uploaded_by": row.get::<_, Option<String>>(6)?,
+                "created_at": row.get::<_, String>(7)?,
+                "task_title": row.get::<_, String>(8)?,
+                "project_id": row.get::<_, String>(9)?,
+            }))
+        })
+        .map_err(|error| internal("query workspace attachments", error))?;
+    let mut result = Vec::new();
+    for row in rows {
+        result.push(row.map_err(|error| internal("read workspace attachments", error))?);
+    }
+    Ok(result)
+}
+
 pub fn list_all_attachments(conn: &Connection) -> Result<Vec<Attachment>> {
     let mut statement = conn
         .prepare(&format!(

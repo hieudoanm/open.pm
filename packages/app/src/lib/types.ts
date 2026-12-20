@@ -52,6 +52,7 @@ export interface Project {
   color: string;
   start_date: string | null;
   due_date: string | null;
+  workflow_rules?: WorkflowRules;
   created_at: string;
   updated_at: string;
 }
@@ -252,6 +253,11 @@ export interface Dashboard {
   recent_activity: Activity[];
 }
 
+export interface WorkflowRules {
+  require_assignee_to_start?: boolean;
+  block_done_with_open_blockers?: boolean;
+}
+
 export interface CreateProjectInput {
   key: string;
   name: string;
@@ -263,7 +269,9 @@ export interface CreateProjectInput {
   due_date: string | null;
 }
 
-export type UpdateProjectInput = Partial<CreateProjectInput>;
+export type UpdateProjectInput = Partial<CreateProjectInput> & {
+  workflow_rules?: WorkflowRules;
+};
 
 export interface CreateTaskInput {
   project_id: string;
@@ -320,3 +328,38 @@ export interface CreateUserInput {
 export type UpdateUserInput = Partial<Omit<CreateUserInput, 'password'>> & {
   password?: string;
 };
+
+export interface Workspace {
+  id: string;
+  name: string;
+  slug: string;
+  created_at: string;
+}
+
+export interface SearchResult {
+  entity_id: string;
+  entity_type: string;
+  project_id: string;
+  title: string;
+  snippet: string;
+}
+
+export interface ProjectHealth {
+  project: Project;
+  task_count: number;
+  done_count: number;
+  overdue_count: number;
+  open_points: number;
+  total_points: number;
+  progress: number;
+  overdue_ratio: number;
+  points_trend: Array<{ week: string; completed_points: number }>;
+  generated_at: string;
+}
+
+export interface DashboardLayout {
+  user_id: string;
+  workspace_id: string;
+  layout: { widgets?: Record<string, boolean> };
+  updated_at: string;
+}

@@ -164,3 +164,28 @@ Natural future extensions are:
 5. PostgreSQL storage backend behind the same repository contracts
 
 Those extensions should not require changing the UI's resource model.
+
+## Multi-workspace tenancy
+
+Every entity that carries data — projects, tasks, members, labels, sprints,
+milestones, notifications, saved views, webhooks — belongs to a workspace.
+Users hold per-workspace memberships with roles, so one installation can host
+several isolated teams. The API resolves the tenant from the `x-workspace-id`
+header or falls back to the user's first workspace; middleware rejects access
+to workspaces the user does not belong to. The default workspace created at
+migration time keeps single-team installs simple: they never send the header
+and never see the switcher.
+
+## Full-text search
+
+A SQLite FTS5 virtual table indexes task titles, descriptions, project names
+and comment bodies. Triggers keep the index synchronized with writes, so
+search results are always current without a reindexing job. Queries run
+inside the workspace scope and rank by FTS5's built-in relevance.
+
+## Due-date escalation
+
+A background task in `pm-server` wakes every few minutes and scans for tasks
+that are overdue or due within two days. Assignees and watchers receive
+notifications; a dedupe marker per escalation state prevents repeat spam for
+the same task.

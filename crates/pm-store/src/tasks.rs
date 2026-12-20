@@ -168,17 +168,26 @@ pub fn get_task(conn: &Connection, id: &str) -> Result<Option<Task>> {
     Ok(tasks.into_iter().next())
 }
 
-pub fn list_tasks(conn: &Connection, query: &TaskListQuery) -> Result<Vec<Task>> {
+pub fn list_tasks(
+    conn: &Connection,
+    workspace_id: &str,
+    query: &TaskListQuery,
+) -> Result<Vec<Task>> {
     let search = query.search.clone().unwrap_or_default();
+    let limit = query.limit.unwrap_or(500).clamp(1, 500);
+    let cursor = query.cursor.clone().unwrap_or_default();
     let mut statement = conn
         .prepare(&format!(
             "SELECT {COLS} FROM tasks
-             WHERE (?1 IS NULL OR project_id = ?1)
+             WHERE project_id IN (SELECT id FROM projects WHERE workspace_id = ?7)
+               AND (?1 IS NULL OR project_id = ?1)
                AND (?2 IS NULL OR status = ?2)
                AND (?3 IS NULL OR assignee_id = ?3)
                AND (?4 IS NULL OR sprint_id = ?4)
                AND (?5 = '' OR lower(title || ' ' || description) LIKE '%' || lower(?5) || '%')
-             ORDER BY project_id, status, position, created_at"
+               AND (?8 = '' OR id > ?8)
+             ORDER BY id
+             LIMIT ?6"
         ))
         .map_err(|error| internal("prepare tasks", error))?;
     let rows = statement
@@ -188,7 +197,10 @@ pub fn list_tasks(conn: &Connection, query: &TaskListQuery) -> Result<Vec<Task>>
                 query.status,
                 query.assignee_id,
                 query.sprint_id,
-                search
+                search,
+                limit,
+                workspace_id,
+                cursor,
             ],
             row_to_task,
         )
@@ -201,6 +213,66 @@ pub fn list_tasks(conn: &Connection, query: &TaskListQuery) -> Result<Vec<Task>>
     Ok(tasks)
 }
 
+/// Validates project workflow rules against an incoming status transition.
+/// Rules are opt-in per project: `require_assignee_to_start` blocks moving
+/// unassigned work into in_progress, and `block_done_with_open_blockers`
+/// prevents completion while any blocking dependency is unfinished.
+fn enforce_workflow_rules(
+    conn: &Connection,
+    task: &Task,
+    new_status: &str,
+    old_status: &str,
+) -> Result<()> {
+    if new_status == old_status {
+        return Ok(());
+    }
+    let rules_raw: Option<String> = conn
+        .query_row(
+            "SELECT workflow_rules FROM projects WHERE id = ?1",
+            params![task.project_id],
+            |row| row.get(0),
+        )
+        .ok();
+    let Some(rules_raw) = rules_raw else {
+        return Ok(());
+    };
+    let rules: serde_json::Value =
+        serde_json::from_str(&rules_raw).unwrap_or(serde_json::json!({}));
+    if new_status == "in_progress"
+        && rules
+            .get("require_assignee_to_start")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        && task.assignee_id.is_none()
+    {
+        return Err(pm_core::AppError::BadRequest(
+            "workflow rule: an assignee is required before work can start".into(),
+        ));
+    }
+    if new_status == "done"
+        && rules
+            .get("block_done_with_open_blockers")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    {
+        let open_blockers: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM task_dependencies d
+                 JOIN tasks b ON b.id = d.blocker_id
+                 WHERE d.blocked_id = ?1 AND b.status NOT IN ('done', 'cancelled')",
+                params![task.id],
+                |row| row.get(0),
+            )
+            .map_err(|error| internal("check open blockers", error))?;
+        if open_blockers > 0 {
+            return Err(pm_core::AppError::Conflict(format!(
+                "workflow rule: {open_blockers} blocking task(s) are still open"
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub fn update_task(
     conn: &Connection,
     id: &str,
@@ -209,6 +281,7 @@ pub fn update_task(
     let Some(mut task) = get_task(conn, id)? else {
         return Ok(None);
     };
+    let original_status = task.status.clone();
     if let Some(value) = &request.project_id {
         task.project_id = value.clone();
     }
@@ -259,6 +332,8 @@ pub fn update_task(
     if let Some(value) = &request.recurrence {
         task.recurrence = normalize_recurrence(value);
     }
+    // Validate the transition against the pre-update snapshot captured before mutation.
+    enforce_workflow_rules(conn, &task, &task.status, &original_status)?;
     task.completed_at = completion_timestamp(&task.status, task.completed_at);
     task.updated_at = now();
     conn.execute(
@@ -298,6 +373,7 @@ pub fn move_task(conn: &Connection, id: &str, status: &str, position: i64) -> Re
     let Some(mut task) = get_task(conn, id)? else {
         return Ok(None);
     };
+    enforce_workflow_rules(conn, &task, status, &task.status.clone())?;
     task.status = status.to_string();
     task.position = position.max(0);
     task.completed_at = completion_timestamp(status, task.completed_at);

@@ -84,7 +84,7 @@ async fn main() {
                 let raw = std::fs::read_to_string(&args[1]).map_err(|error| error.to_string())?;
                 let export: pm_core::WorkspaceExport =
                     serde_json::from_str(&raw).map_err(|error| format!("parse export: {error}"))?;
-                pm_store::import::import_workspace(&conn, &export)
+                pm_store::import::import_workspace(&conn, "ws-default", &export)
                     .map_err(|error| error.to_string())
                     .map(|()| export)
             });
@@ -114,7 +114,7 @@ async fn main() {
         }
         Some("export") if args.len() <= 2 => {
             let result = open_database().and_then(|conn| {
-                export_workspace(&conn)
+                export_workspace(&conn, "ws-default")
                     .and_then(|workspace| {
                         serde_json::to_string_pretty(&workspace)
                             .map_err(|error| pm_core::AppError::Internal(error.to_string()))

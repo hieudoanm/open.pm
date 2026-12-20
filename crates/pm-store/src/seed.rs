@@ -16,12 +16,15 @@ fn date_in(days: i64) -> String {
 }
 
 pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
-    if !projects::list_projects(conn)?.is_empty() || !members::list_members(conn)?.is_empty() {
+    if !projects::list_projects(conn, "ws-default")?.is_empty()
+        || !members::list_members(conn, "ws-default")?.is_empty()
+    {
         return Ok(false);
     }
 
     let ada = members::create_member(
         conn,
+        "ws-default",
         &CreateMemberRequest {
             name: "Ada Lovelace".into(),
             email: "ada@open.pm".into(),
@@ -32,6 +35,7 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
     )?;
     let grace = members::create_member(
         conn,
+        "ws-default",
         &CreateMemberRequest {
             name: "Grace Hopper".into(),
             email: "grace@open.pm".into(),
@@ -42,6 +46,7 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
     )?;
     let alan = members::create_member(
         conn,
+        "ws-default",
         &CreateMemberRequest {
             name: "Alan Turing".into(),
             email: "alan@open.pm".into(),
@@ -52,6 +57,7 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
     )?;
     let katherine = members::create_member(
         conn,
+        "ws-default",
         &CreateMemberRequest {
             name: "Katherine Johnson".into(),
             email: "katherine@open.pm".into(),
@@ -63,6 +69,7 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
 
     let platform = projects::create_project(
         conn,
+        "ws-default",
         &CreateProjectRequest {
             key: "PLAT".into(),
             name: "Platform".into(),
@@ -76,6 +83,7 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
     )?;
     let experience = projects::create_project(
         conn,
+        "ws-default",
         &CreateProjectRequest {
             key: "EXP".into(),
             name: "Product Experience".into(),
@@ -89,6 +97,7 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
     )?;
     let launch = projects::create_project(
         conn,
+        "ws-default",
         &CreateProjectRequest {
             key: "OSS".into(),
             name: "Open Source Launch".into(),
@@ -104,6 +113,7 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
 
     let backend = taxonomy::create_label(
         conn,
+        "ws-default",
         &CreateLabelRequest {
             name: "backend".into(),
             color: "#2563eb".into(),
@@ -111,6 +121,7 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
     )?;
     let frontend = taxonomy::create_label(
         conn,
+        "ws-default",
         &CreateLabelRequest {
             name: "frontend".into(),
             color: "#7c3aed".into(),
@@ -118,6 +129,7 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
     )?;
     let design = taxonomy::create_label(
         conn,
+        "ws-default",
         &CreateLabelRequest {
             name: "design".into(),
             color: "#ea580c".into(),
@@ -125,6 +137,7 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
     )?;
     let release = taxonomy::create_label(
         conn,
+        "ws-default",
         &CreateLabelRequest {
             name: "release".into(),
             color: "#16a34a".into(),

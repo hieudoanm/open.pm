@@ -37,12 +37,13 @@ pub fn notify_assignment(
 
 pub fn notify_mentions(
     conn: &Connection,
+    workspace_id: &str,
     task_id: &str,
     task_title: &str,
     body: &str,
     actor: Option<&str>,
 ) -> Result<()> {
-    for member_id in watchers::mentioned_member_ids(conn, body)? {
+    for member_id in watchers::mentioned_member_ids(conn, workspace_id, body)? {
         if Some(member_id.as_str()) == actor {
             continue;
         }

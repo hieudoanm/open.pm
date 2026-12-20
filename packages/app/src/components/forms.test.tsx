@@ -172,6 +172,10 @@ describe('form modals', () => {
       color: '#16a34a',
       start_date: '2026-02-01',
       due_date: '2026-02-28',
+      workflow_rules: {
+        block_done_with_open_blockers: false,
+        require_assignee_to_start: false,
+      },
     });
   });
 

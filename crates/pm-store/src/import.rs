@@ -7,7 +7,11 @@ pub const SUPPORTED_SCHEMA_VERSION: i64 = 2;
 /// Restores a workspace export into an empty database. User accounts are not
 /// restored because exports never contain password verifiers; recreate them
 /// through the normal setup flow after importing.
-pub fn import_workspace(conn: &rusqlite::Connection, export: &WorkspaceExport) -> Result<()> {
+pub fn import_workspace(
+    conn: &rusqlite::Connection,
+    workspace_id: &str,
+    export: &WorkspaceExport,
+) -> Result<()> {
     if export.schema_version > SUPPORTED_SCHEMA_VERSION {
         return Err(pm_core::AppError::BadRequest(format!(
             "export schema version {} is newer than supported version {SUPPORTED_SCHEMA_VERSION}",
@@ -15,7 +19,11 @@ pub fn import_workspace(conn: &rusqlite::Connection, export: &WorkspaceExport) -
         )));
     }
     let existing: i64 = conn
-        .query_row("SELECT COUNT(*) FROM projects", [], |row| row.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM projects WHERE workspace_id = ?1",
+            rusqlite::params![workspace_id],
+            |row| row.get(0),
+        )
         .map_err(|error| internal("check workspace empty", error))?;
     if existing > 0 {
         return Err(pm_core::AppError::Conflict(
@@ -26,7 +34,7 @@ pub fn import_workspace(conn: &rusqlite::Connection, export: &WorkspaceExport) -
 
     conn.execute_batch("BEGIN")
         .map_err(|error| internal("begin import", error))?;
-    let result = import_inner(conn, export);
+    let result = import_inner(conn, workspace_id, export);
     match result {
         Ok(()) => {
             conn.execute_batch("COMMIT")
@@ -40,13 +48,17 @@ pub fn import_workspace(conn: &rusqlite::Connection, export: &WorkspaceExport) -
     }
 }
 
-fn import_inner(conn: &rusqlite::Connection, export: &WorkspaceExport) -> Result<()> {
+fn import_inner(
+    conn: &rusqlite::Connection,
+    workspace_id: &str,
+    export: &WorkspaceExport,
+) -> Result<()> {
     for member in &export.members {
         conn.execute(
-            "INSERT INTO members (id, name, email, role, avatar_color, weekly_capacity, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO members (id, workspace_id, name, email, role, avatar_color, weekly_capacity, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             rusqlite::params![
-                member.id, member.name, member.email, member.role,
+                member.id, workspace_id, member.name, member.email, member.role,
                 member.avatar_color, member.weekly_capacity, member.created_at, member.updated_at
             ],
         )
@@ -54,12 +66,13 @@ fn import_inner(conn: &rusqlite::Connection, export: &WorkspaceExport) -> Result
     }
     for project in &export.projects {
         conn.execute(
-            "INSERT INTO projects (id, key, name, description, status, lead_id, color, start_date, due_date, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO projects (id, workspace_id, key, name, description, status, lead_id, color, start_date, due_date, created_at, updated_at, workflow_rules)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             rusqlite::params![
-                project.id, project.key, project.name, project.description, project.status,
+                project.id, workspace_id, project.key, project.name, project.description, project.status,
                 project.lead_id, project.color, project.start_date, project.due_date,
-                project.created_at, project.updated_at
+                project.created_at, project.updated_at,
+                serde_json::to_string(&project.workflow_rules).unwrap_or_else(|_| "{}".into())
             ],
         )
         .map_err(|error| write_error("import project", error))?;
@@ -77,8 +90,8 @@ fn import_inner(conn: &rusqlite::Connection, export: &WorkspaceExport) -> Result
     }
     for label in &export.labels {
         conn.execute(
-            "INSERT INTO labels (id, name, color, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![label.id, label.name, label.color, label.created_at, label.updated_at],
+            "INSERT INTO labels (id, workspace_id, name, color, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![label.id, workspace_id, label.name, label.color, label.created_at, label.updated_at],
         )
         .map_err(|error| write_error("import label", error))?;
     }

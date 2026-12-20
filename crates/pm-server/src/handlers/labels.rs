@@ -7,19 +7,24 @@ use pm_core::{CreateLabelRequest, Label, Result, UpdateLabelRequest};
 use pm_store::{activity, taxonomy};
 
 use super::{connection, not_found};
+use crate::auth::CurrentWorkspace;
 use crate::state::AppState;
 
-pub async fn list(State(state): State<Arc<AppState>>) -> Result<Json<Vec<Label>>> {
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
+) -> Result<Json<Vec<Label>>> {
     let conn = connection(&state).await?;
-    Ok(Json(taxonomy::list_labels(&conn)?))
+    Ok(Json(taxonomy::list_labels(&conn, &workspace.0)?))
 }
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
     Json(request): Json<CreateLabelRequest>,
 ) -> Result<Json<Label>> {
     let conn = connection(&state).await?;
-    let label = taxonomy::create_label(&conn, &request)?;
+    let label = taxonomy::create_label(&conn, &workspace.0, &request)?;
     activity::record_activity(
         &conn,
         None,

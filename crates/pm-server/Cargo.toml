@@ -25,7 +25,7 @@ uuid.workspace = true
 chrono.workspace = true
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls-tls"] }
 jsonwebtoken = { version = "=12.0.0", features = ["rust_crypto"] }
-hmac = "=0.12.1"
+hmac = "=0.13.0"
 sha2 = "=0.11.3"
 
 [dev-dependencies]

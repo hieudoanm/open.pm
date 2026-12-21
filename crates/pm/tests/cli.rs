@@ -31,7 +31,7 @@ fn help_and_version_do_not_require_a_workspace() {
         .output()
         .expect("version output");
     assert!(version.status.success());
-    assert!(output_text(&version).contains("pm 0.1.0"));
+    assert!(output_text(&version).contains(&format!("pm {}", env!("CARGO_PKG_VERSION"))));
 }
 
 #[test]

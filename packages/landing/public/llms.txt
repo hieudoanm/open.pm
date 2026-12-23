@@ -1,0 +1,11 @@
+# OpenPM
+
+> Open-source project and product management with projects, kanban boards, sprints, roadmaps, workload planning, comments and audit history — backed by one Rust binary and SQLite.
+
+- Site: https://hieudoanm.github.io/open.pm/
+- Source: https://github.com/hieudoanm/open.pm
+- License: MIT
+
+## Pages
+- [Home](https://hieudoanm.github.io/open.pm)
+- [Docs](https://hieudoanm.github.io/open.pm/docs/)

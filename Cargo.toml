@@ -23,7 +23,7 @@ rusqlite = { version = "=0.44.0", features = ["bundled"] }
 url = "=2.5.9"
 lettre = { version = "=0.11.26", default-features = false, features = ["smtp-transport", "rustls-tls", "builder"] }
 deadpool = { version = "=0.13.1", features = ["rt_tokio_1"] }
-uuid = { version = "=1.29.3", features = ["v4"] }
+uuid = { version = "=1.30.0", features = ["v4"] }
 chrono = { version = "=0.4.46", features = ["serde"] }
 tower-http = { version = "=0.7.1", features = ["cors", "limit"] }
 mime_guess = "=2.0.5"

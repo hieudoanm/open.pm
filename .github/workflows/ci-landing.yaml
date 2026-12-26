@@ -45,7 +45,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-pm/landing run lint
       - run: pnpm --filter @open-pm/landing run typecheck
-      - run: pnpm --filter @open-pm/landing run test
+      - run: pnpm --filter @open-pm/landing run test:coverage
       - run: pnpm --filter @open-pm/landing run build
       - name: Upload landing artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'

@@ -17,6 +17,15 @@ It is designed as a small durable system rather than a large SaaS imitation:
 - **Self-host first** — one Rust process can serve the API and static UI; no
   external service, queue, cache or database server is required
 
+## Screenshots
+
+![OpenPM dashboard — portfolio health, completion and open estimates](assets/screenshoots/app/01-dashboard-1600x900.png)
+
+|                                                                             |                                                                       |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| ![Kanban board execution](assets/screenshoots/app/03-board-1600x900.png)    | ![Sprint roadmap](assets/screenshoots/app/05-roadmap-1600x900.png)    |
+| ![Work-item table](assets/screenshoots/app/04-table-1600x900.png)           | ![Team workload](assets/screenshoots/app/06-workload-1600x900.png)    |
+
 ## Features
 
 ### Portfolio and projects

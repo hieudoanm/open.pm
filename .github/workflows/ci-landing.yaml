@@ -35,13 +35,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: pnpm/action-setup@v6.1.1
+      - name: Set up Node.js via ovm
+        uses: hieudoanm/open.version.manager@master
         with:
-          version: 12.31.0
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
+          install: node
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-pm/landing run lint
       - run: pnpm --filter @open-pm/landing run typecheck

@@ -44,7 +44,8 @@ describe('docs library edge branches', () => {
   beforeEach(() => {
     vi.resetModules();
     vi.doMock('node:path', async () => {
-      const actual = await vi.importActual<typeof import('node:path')>('node:path');
+      const actual =
+        await vi.importActual<typeof import('node:path')>('node:path');
       return {
         ...actual,
         join: (...parts: string[]) => parts.join('/').replace(/\/+/g, '/'),
@@ -57,9 +58,17 @@ describe('docs library edge branches', () => {
     vi.spyOn(process, 'cwd').mockReturnValue('/mock');
     const mod = await import('../docs');
     if (!('getDocPages' in mod)) return;
-    const pages = (mod as never as { getDocPages: () => {
-      slug: string; html: string; toc: { id: string }[]; text: string; title: string;
-    }[] }).getDocPages();
+    const pages = (
+      mod as never as {
+        getDocPages: () => {
+          slug: string;
+          html: string;
+          toc: { id: string }[];
+          text: string;
+          title: string;
+        }[];
+      }
+    ).getDocPages();
     expect(pages.length).toBeGreaterThan(0);
     const home = pages.find((p) => p.slug === '');
     if (home) {

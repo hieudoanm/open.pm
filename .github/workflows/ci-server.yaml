@@ -5,8 +5,28 @@ permissions:
 
 on:
   push:
+    paths:
+      - '.github/workflows/ci-server.yaml'
+      - '.ovm.toml'
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - turbo.json
     branches: [master]
   pull_request:
+    paths:
+      - '.github/workflows/ci-server.yaml'
+      - '.ovm.toml'
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - turbo.json
   workflow_dispatch:
 
 concurrency:

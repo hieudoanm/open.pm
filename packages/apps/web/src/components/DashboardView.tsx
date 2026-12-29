@@ -259,7 +259,7 @@ export default function DashboardView({
     );
   }
   const attention = tasks
-    .filter((task) => task.status !== 'done' && task.status !== 'cancelled')
+    .filter((task) => task.status !== 'release')
     .sort(
       (a, b) =>
         Number(isOverdue(b)) - Number(isOverdue(a)) ||
@@ -300,7 +300,7 @@ export default function DashboardView({
         <Metric
           label="Open work"
           value={dashboard.open_task_count}
-          detail={`${dashboard.done_task_count} completed`}
+          detail={`${dashboard.done_task_count} released`}
           icon={<PiCheckCircle className="size-5" />}
         />
         <Metric
@@ -330,7 +330,7 @@ export default function DashboardView({
                   <div>
                     <h3 className="text-sm font-semibold">Average cycle time</h3>
                     <p className="text-base-content/50 text-xs">
-                      Creation to completion, completed items
+                      Creation to release, released items
                     </p>
                   </div>
                   <span className="text-2xl font-semibold tabular-nums">
@@ -379,7 +379,7 @@ export default function DashboardView({
                     </div>
                     <div className="text-base-content/55 mt-4 flex items-center justify-between text-xs">
                       <span>
-                        {summary.done_count}/{summary.task_count} done
+                        {summary.done_count}/{summary.task_count} released
                       </span>
                       <span>{summary.open_points} open pts</span>
                       <span

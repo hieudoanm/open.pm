@@ -91,6 +91,29 @@ pub fn get_project(conn: &Connection, id: &str) -> Result<Option<Project>> {
     }
 }
 
+pub fn get_project_by_key(
+    conn: &Connection,
+    workspace_id: &str,
+    key: &str,
+) -> Result<Option<Project>> {
+    let mut statement = conn
+        .prepare(&format!(
+            "SELECT {COLS} FROM projects WHERE workspace_id = ?1 AND key = ?2"
+        ))
+        .map_err(|error| internal("prepare project by key", error))?;
+    let mut rows = statement
+        .query_map(
+            params![workspace_id, key.trim().to_uppercase()],
+            row_to_project,
+        )
+        .map_err(|error| internal("query project by key", error))?;
+    match rows.next() {
+        Some(Ok(project)) => Ok(Some(project)),
+        Some(Err(error)) => Err(internal("read project by key", error)),
+        None => Ok(None),
+    }
+}
+
 pub fn list_projects(conn: &Connection, workspace_id: &str) -> Result<Vec<Project>> {
     let mut statement = conn
         .prepare(&format!(

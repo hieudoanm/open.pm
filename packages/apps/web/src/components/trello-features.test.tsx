@@ -162,7 +162,7 @@ describe('AutomationPanel', () => {
     name: 'Close done cards',
     enabled: true,
     trigger_type: 'status_change',
-    trigger_config: { status: 'done' },
+    trigger_config: { status: 'release' },
     action_type: 'add_label',
     action_config: { label: 'shipped' },
     created_at: '2026-01-01T00:00:00Z',

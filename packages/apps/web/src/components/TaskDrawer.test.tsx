@@ -121,10 +121,10 @@ describe('TaskDrawer', () => {
     expect(props.onClose).toHaveBeenCalledTimes(2);
 
     fireEvent.change(screen.getByLabelText('Status'), {
-      target: { value: 'in_progress' },
+      target: { value: 'dev' },
     });
     expect(props.onUpdate).toHaveBeenCalledWith(task.id, {
-      status: 'in_progress',
+      status: 'dev',
     });
     fireEvent.change(screen.getByLabelText('Priority'), {
       target: { value: 'urgent' },

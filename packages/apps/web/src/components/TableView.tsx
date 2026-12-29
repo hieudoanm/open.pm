@@ -475,7 +475,7 @@ export default function TableView({
         </div>
       )}
       <div className="text-base-content/50 mt-3 flex items-center gap-2 text-xs">
-        <StatusBadge status="in_progress" />
+        <StatusBadge status="dev" />
         <PriorityBadge priority="high" />
         <span>Inline edits save immediately to the Rust API.</span>
       </div>

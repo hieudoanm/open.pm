@@ -22,7 +22,7 @@ import {
 describe('workflow utilities', () => {
   it('formats known and unknown workflow labels', () => {
     expect(statusLabel('backlog')).toBe('Backlog');
-    expect(statusLabel('in_progress')).toBe('In progress');
+    expect(statusLabel('dev')).toBe('Dev');
     expect(statusLabel('custom_state')).toBe('custom state');
     expect(priorityLabel('urgent')).toBe('Urgent');
     expect(priorityLabel('none')).toBe('No priority');
@@ -32,11 +32,9 @@ describe('workflow utilities', () => {
   });
 
   it('maps statuses and priorities to badge tones', () => {
-    expect(statusTone('done')).toBe('badge-success');
-    expect(statusTone('in_progress')).toBe('badge-warning');
-    expect(statusTone('in_review')).toBe('badge-info');
-    expect(statusTone('todo')).toBe('badge-primary');
-    expect(statusTone('cancelled')).toBe('badge-error');
+    expect(statusTone('release')).toBe('badge-success');
+    expect(statusTone('dev')).toBe('badge-warning');
+    expect(statusTone('test')).toBe('badge-info');
     expect(statusTone('backlog')).toBe('badge-neutral');
     expect(priorityTone('urgent')).toBe('badge-error');
     expect(priorityTone('high')).toBe('badge-warning');
@@ -60,10 +58,7 @@ describe('workflow utilities', () => {
     expect(isOverdue(makeTask({ due_date: '2999-01-01' }))).toBe(false);
     expect(isOverdue(makeTask({ due_date: null }))).toBe(false);
     expect(
-      isOverdue(makeTask({ due_date: '2000-01-01', status: 'done' }))
-    ).toBe(false);
-    expect(
-      isOverdue(makeTask({ due_date: '2000-01-01', status: 'cancelled' }))
+      isOverdue(makeTask({ due_date: '2000-01-01', status: 'release' }))
     ).toBe(false);
   });
 

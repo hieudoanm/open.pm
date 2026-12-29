@@ -81,6 +81,7 @@ fn can_access(user: &User, method: &axum::http::Method, path: &str) -> bool {
                 || path == "/api/auth/password"
                 || path == "/api/tasks"
                 || path.starts_with("/api/tasks/")
+                || path.starts_with("/api/factory")
                 || path == "/api/milestones"
                 || path.starts_with("/api/milestones/")
                 || path == "/api/comments"

@@ -203,7 +203,7 @@ describe('WorkloadHeatmap', () => {
       assignee_id: member.id,
       estimate: 10,
       due_date: `${now.getFullYear()}-${month}-15`,
-      status: 'in_progress',
+      status: 'dev',
     };
     render(
       <WorkloadHeatmap members={[member, secondMember]} tasks={[dated]} />

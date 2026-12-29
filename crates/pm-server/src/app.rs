@@ -203,6 +203,15 @@ pub fn app(state: Arc<AppState>) -> Router {
         )
         .route("/api/tasks/bulk", post(handlers::bulk::bulk_update))
         .route("/api/gallery", get(handlers::attachments::gallery))
+        .route("/api/factory/projects/{id}", get(handlers::factory::board))
+        .route(
+            "/api/factory/projects/{id}/claim",
+            post(handlers::factory::claim),
+        )
+        .route(
+            "/api/factory/tasks/{id}/advance",
+            post(handlers::factory::advance),
+        )
         .route("/api/openapi.json", get(openapi_spec))
         .route(
             "/api/inbound-email",

@@ -67,7 +67,7 @@ fn base_task(project_id: &str, title: &str) -> CreateTaskRequest {
         project_id: project_id.to_string(),
         title: title.to_string(),
         description: String::new(),
-        status: "todo".into(),
+        status: "backlog".into(),
         priority: "medium".into(),
         kind: "task".into(),
         sprint_id: None,
@@ -115,7 +115,10 @@ pub fn tasks_from_csv(input: &str, project_id: &str) -> Result<Vec<CreateTaskReq
             if !value.is_empty() {
                 let normalized = value.to_lowercase().replace(' ', "_");
                 match target {
-                    "status" => task.status = normalized,
+                    "status" => {
+                        task.status = crate::tasks::normalize_status(&normalized)
+                            .unwrap_or_else(|_| "backlog".into())
+                    }
                     "priority" => task.priority = normalized,
                     _ => task.kind = normalized,
                 }
@@ -155,7 +158,7 @@ pub fn tasks_from_github(input: &str, project_id: &str) -> Result<Vec<CreateTask
         let mut task = base_task(project_id, title);
         task.description = issue["body"].as_str().unwrap_or_default().to_string();
         if issue["state"].as_str() == Some("closed") {
-            task.status = "done".into();
+            task.status = "release".into();
         }
         let label_names: Vec<&str> = issue["labels"]
             .as_array()
@@ -207,13 +210,13 @@ pub fn tasks_from_jira(input: &str, project_id: &str) -> Result<Vec<CreateTaskRe
         if let Some(status) = fields["status"]["name"].as_str() {
             let normalized = status.to_lowercase();
             task.status = if normalized.contains("done") || normalized.contains("closed") {
-                "done".into()
+                "release".into()
             } else if normalized.contains("progress") {
-                "in_progress".into()
-            } else if normalized.contains("review") {
-                "in_review".into()
+                "dev".into()
+            } else if normalized.contains("review") || normalized.contains("test") {
+                "test".into()
             } else {
-                "todo".into()
+                "backlog".into()
             };
         }
         if let Some(priority) = fields["priority"]["name"].as_str() {

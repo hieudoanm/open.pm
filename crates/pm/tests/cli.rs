@@ -436,16 +436,34 @@ async fn tasks_remote_lists_and_moves_tasks_against_a_live_server() {
         .expect("tasks list");
     assert!(list.status.success(), "{}", output_text(&list));
     let list_text = output_text(&list);
-    assert!(list_text.contains("todo") || list_text.contains("in_progress"));
+    assert!(list_text.contains("backlog") || list_text.contains("dev"));
 
     // Filters are forwarded as query parameters.
     let filtered = pm(directory.path())
-        .args(["tasks", "list", "--status", "done"])
+        .args(["tasks", "list", "--status", "release"])
         .env("PM_API_TOKEN", api_token)
         .env("PM_API_URL", &base)
         .output()
         .expect("filtered list");
     assert!(filtered.status.success(), "{}", output_text(&filtered));
+
+    // The factory board is exposed in a form agents can consume through the CLI.
+    let factory_board = pm(directory.path())
+        .args(["factory", "board", "PLAT"])
+        .env("PM_API_TOKEN", api_token)
+        .env("PM_API_URL", &base)
+        .output()
+        .expect("factory board");
+    assert!(
+        factory_board.status.success(),
+        "{}",
+        output_text(&factory_board)
+    );
+    let factory_text = output_text(&factory_board);
+    for column in ["Backlog", "Dev", "Test", "Release"] {
+        assert!(factory_text.contains(column), "missing {column}");
+    }
+    assert!(factory_text.contains("unit-test suite"));
 
     // Pick a real task id from the server and move it through the CLI.
     let tasks: Vec<serde_json::Value> = client
@@ -460,17 +478,17 @@ async fn tasks_remote_lists_and_moves_tasks_against_a_live_server() {
     let task_id = tasks[0]["id"].as_str().expect("task id").to_string();
 
     let moved = pm(directory.path())
-        .args(["tasks", "move", &task_id, "done"])
+        .args(["tasks", "move", &task_id, "release"])
         .env("PM_API_TOKEN", api_token)
         .env("PM_API_URL", &base)
         .output()
         .expect("tasks move");
     assert!(moved.status.success(), "{}", output_text(&moved));
-    assert!(output_text(&moved).contains(&format!("moved {task_id} to done")));
+    assert!(output_text(&moved).contains(&format!("moved {task_id} to release")));
 
     // Server-side failures surface as nonzero exits.
     let bad_move = pm(directory.path())
-        .args(["tasks", "move", "nonexistent-id", "done"])
+        .args(["tasks", "move", "nonexistent-id", "release"])
         .env("PM_API_TOKEN", api_token)
         .env("PM_API_URL", &base)
         .output()

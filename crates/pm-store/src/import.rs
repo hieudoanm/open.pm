@@ -96,13 +96,15 @@ fn import_inner(
         .map_err(|error| write_error("import label", error))?;
     }
     for task in &export.tasks {
+        let status =
+            crate::tasks::normalize_status(&task.status).unwrap_or_else(|_| "backlog".to_string());
         conn.execute(
             "INSERT INTO tasks (id, project_id, sprint_id, parent_id, title, description, status, priority, kind,
              assignee_id, reporter_id, estimate, position, start_date, due_date, recurrence, recurrence_of, created_at, updated_at, completed_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
             rusqlite::params![
                 task.id, task.project_id, task.sprint_id, task.parent_id, task.title, task.description,
-                task.status, task.priority, task.kind, task.assignee_id, task.reporter_id, task.estimate,
+                status, task.priority, task.kind, task.assignee_id, task.reporter_id, task.estimate,
                 task.position, task.start_date, task.due_date, task.recurrence, task.recurrence_of,
                 task.created_at, task.updated_at, task.completed_at
             ],

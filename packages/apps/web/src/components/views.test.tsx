@@ -78,7 +78,7 @@ describe('workspace view components', () => {
     fireEvent.click(screen.getByText('Implement coverage'));
     expect(onOpenTask).toHaveBeenCalledWith(task);
     fireEvent.click(screen.getAllByLabelText('Move forward')[0]);
-    expect(onMoveTask).toHaveBeenCalledWith(task.id, 'in_progress', 0);
+    expect(onMoveTask).toHaveBeenCalledWith(task.id, 'dev', 0);
     fireEvent.click(screen.getAllByLabelText('Move backward')[0]);
     fireEvent.click(
       screen.getAllByRole('button', { name: 'New work item' })[0]
@@ -106,7 +106,7 @@ describe('workspace view components', () => {
     fireEvent.dragOver(column as HTMLElement, { dataTransfer });
     fireEvent.dragLeave(column as HTMLElement, { dataTransfer });
     fireEvent.drop(column as HTMLElement, { dataTransfer });
-    expect(onMoveTask).toHaveBeenCalledWith(task.id, 'todo', 1);
+    expect(onMoveTask).toHaveBeenCalledWith(task.id, 'backlog', 1);
   });
 
   it('renders an empty board state', () => {
@@ -324,10 +324,10 @@ describe('workspace view components', () => {
     expect(onNewTask).toHaveBeenCalled();
 
     fireEvent.change(screen.getByDisplayValue('To do'), {
-      target: { value: 'in_progress' },
+      target: { value: 'dev' },
     });
     expect(onUpdateTask).toHaveBeenCalledWith(task.id, {
-      status: 'in_progress',
+      status: 'dev',
     });
     fireEvent.change(screen.getByDisplayValue('High'), {
       target: { value: 'urgent' },
@@ -350,7 +350,7 @@ describe('workspace view components', () => {
     );
     expect(screen.queryByText('Implement coverage')).toBeNull();
     fireEvent.change(screen.getByDisplayValue('All statuses'), {
-      target: { value: 'todo' },
+      target: { value: 'backlog' },
     });
     expect(screen.getByText('No matching work')).toBeTruthy();
     fireEvent.change(screen.getByDisplayValue('To do'), {

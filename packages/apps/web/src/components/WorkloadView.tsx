@@ -58,7 +58,7 @@ export default function WorkloadView({
             );
             const assigned = tasks.filter(
               (task) =>
-                task.assignee_id === member.id && task.status !== 'cancelled'
+                task.assignee_id === member.id && task.status !== 'release'
             );
             const openPoints =
               summary?.open_points ??

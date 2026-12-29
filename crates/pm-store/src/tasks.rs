@@ -7,6 +7,34 @@ use uuid::Uuid;
 
 use crate::{internal, now, write_error};
 
+pub const FACTORY_STATUSES: [&str; 4] = ["backlog", "dev", "test", "release"];
+
+/// Canonicalizes the software-factory workflow. Legacy OpenPM statuses and
+/// common imported aliases are accepted so existing exports and integrations
+/// converge onto the four factory columns instead of failing outright.
+pub fn normalize_status(value: &str) -> Result<String> {
+    let normalized = value
+        .trim()
+        .to_lowercase()
+        .replace(' ', "_")
+        .replace('-', "_");
+    match normalized.as_str() {
+        "backlog" | "todo" | "to_do" | "triaged" => Ok("backlog".into()),
+        "dev" | "development" | "in_progress" | "doing" | "implementing" => Ok("dev".into()),
+        "test" | "testing" | "qa" | "in_review" | "review" | "verifying" => Ok("test".into()),
+        "release" | "released" | "done" | "complete" | "completed" | "closed" | "cancelled"
+        | "canceled" => Ok("release".into()),
+        _ => Err(pm_core::AppError::BadRequest(format!(
+            "status must be one of: {}; legacy statuses are converted automatically",
+            FACTORY_STATUSES.join(", ")
+        ))),
+    }
+}
+
+pub fn is_terminal_status(status: &str) -> bool {
+    status == "release"
+}
+
 const COLS: &str = "id, project_id, sprint_id, parent_id, title, description, status, priority, kind, assignee_id, reporter_id, estimate, position, start_date, due_date, recurrence, recurrence_of, created_at, updated_at, completed_at, cover_color";
 
 fn row_to_task(row: &rusqlite::Row) -> rusqlite::Result<Task> {
@@ -40,7 +68,7 @@ fn row_to_task(row: &rusqlite::Row) -> rusqlite::Result<Task> {
 }
 
 fn completion_timestamp(status: &str, current: Option<String>) -> Option<String> {
-    if matches!(status, "done" | "cancelled") {
+    if is_terminal_status(status) {
         current.or_else(|| Some(now()))
     } else {
         None
@@ -119,11 +147,12 @@ pub fn create_task(conn: &Connection, request: &CreateTaskRequest) -> Result<Tas
             "task project and title are required".into(),
         ));
     }
+    let status = normalize_status(&request.status)?;
     let timestamp = now();
     let position: i64 = conn
         .query_row(
             "SELECT COALESCE(MAX(position) + 1, 0) FROM tasks WHERE project_id = ?1 AND status = ?2",
-            params![request.project_id, request.status],
+            params![request.project_id, status],
             |row| row.get(0),
         )
         .map_err(|error| internal("next task position", error))?;
@@ -134,7 +163,7 @@ pub fn create_task(conn: &Connection, request: &CreateTaskRequest) -> Result<Tas
         parent_id: request.parent_id.clone(),
         title: request.title.trim().to_string(),
         description: request.description.trim().to_string(),
-        status: request.status.clone(),
+        status,
         priority: request.priority.clone(),
         kind: request.kind.clone(),
         assignee_id: request.assignee_id.clone(),
@@ -186,6 +215,7 @@ pub fn list_tasks(
     let search = query.search.clone().unwrap_or_default();
     let limit = query.limit.unwrap_or(500).clamp(1, 500);
     let cursor = query.cursor.clone().unwrap_or_default();
+    let status = query.status.as_deref().map(normalize_status).transpose()?;
     let mut statement = conn
         .prepare(&format!(
             "SELECT {COLS} FROM tasks
@@ -204,7 +234,7 @@ pub fn list_tasks(
         .query_map(
             params![
                 query.project_id,
-                query.status,
+                status,
                 query.assignee_id,
                 query.sprint_id,
                 search,
@@ -226,8 +256,9 @@ pub fn list_tasks(
 
 /// Validates project workflow rules against an incoming status transition.
 /// Rules are opt-in per project: `require_assignee_to_start` blocks moving
-/// unassigned work into in_progress, and `block_done_with_open_blockers`
-/// prevents completion while any blocking dependency is unfinished.
+/// unassigned work into dev, and `block_release_with_open_blockers` prevents
+/// release while any blocking dependency is unfinished. The pre-factory
+/// `block_done_with_open_blockers` key remains a supported alias.
 fn enforce_workflow_rules(
     conn: &Connection,
     task: &Task,
@@ -249,7 +280,7 @@ fn enforce_workflow_rules(
     };
     let rules: serde_json::Value =
         serde_json::from_str(&rules_raw).unwrap_or(serde_json::json!({}));
-    if new_status == "in_progress"
+    if new_status == "dev"
         && rules
             .get("require_assignee_to_start")
             .and_then(serde_json::Value::as_bool)
@@ -260,17 +291,17 @@ fn enforce_workflow_rules(
             "workflow rule: an assignee is required before work can start".into(),
         ));
     }
-    if new_status == "done"
-        && rules
-            .get("block_done_with_open_blockers")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false)
-    {
+    let block_release = rules
+        .get("block_release_with_open_blockers")
+        .or_else(|| rules.get("block_done_with_open_blockers"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    if new_status == "release" && block_release {
         let open_blockers: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM task_dependencies d
                  JOIN tasks b ON b.id = d.blocker_id
-                 WHERE d.blocked_id = ?1 AND b.status NOT IN ('done', 'cancelled')",
+                 WHERE d.blocked_id = ?1 AND b.status != 'release'",
                 params![task.id],
                 |row| row.get(0),
             )
@@ -308,7 +339,7 @@ pub fn update_task(
         task.description = value.trim().to_string();
     }
     if let Some(value) = &request.status {
-        task.status = value.clone();
+        task.status = normalize_status(value)?;
     }
     if let Some(value) = &request.priority {
         task.priority = value.clone();
@@ -388,10 +419,11 @@ pub fn move_task(conn: &Connection, id: &str, status: &str, position: i64) -> Re
     let Some(mut task) = get_task(conn, id)? else {
         return Ok(None);
     };
-    enforce_workflow_rules(conn, &task, status, &task.status.clone())?;
-    task.status = status.to_string();
+    let status = normalize_status(status)?;
+    enforce_workflow_rules(conn, &task, &status, &task.status.clone())?;
+    task.status = status.clone();
     task.position = position.max(0);
-    task.completed_at = completion_timestamp(status, task.completed_at);
+    task.completed_at = completion_timestamp(&status, task.completed_at);
     task.updated_at = now();
     conn.execute(
         "UPDATE tasks SET status = ?2, position = ?3, updated_at = ?4, completed_at = ?5 WHERE id = ?1",
@@ -535,7 +567,7 @@ pub fn update_comment(conn: &Connection, id: &str, body: &str) -> Result<Option<
 /// Creates the next instance of a recurring task when one completes. The new
 /// task starts in the backlog with dates shifted by the recurrence interval.
 pub fn spawn_recurrence(conn: &Connection, completed: &Task) -> Result<Option<Task>> {
-    if completed.recurrence == "none" || completed.status != "done" {
+    if completed.recurrence == "none" || !is_terminal_status(&completed.status) {
         return Ok(None);
     }
     let shift = |date: &Option<String>| -> Option<String> {

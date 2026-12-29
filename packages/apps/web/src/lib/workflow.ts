@@ -2,11 +2,9 @@ import type { Member, ProjectSummary, Task } from './types';
 
 export const STATUSES = [
   { id: 'backlog', label: 'Backlog', short: 'Backlog', tone: 'neutral' },
-  { id: 'todo', label: 'To do', short: 'Todo', tone: 'info' },
-  { id: 'in_progress', label: 'In progress', short: 'Doing', tone: 'warning' },
-  { id: 'in_review', label: 'In review', short: 'Review', tone: 'accent' },
-  { id: 'done', label: 'Done', short: 'Done', tone: 'success' },
-  { id: 'cancelled', label: 'Cancelled', short: 'Cancelled', tone: 'neutral' },
+  { id: 'dev', label: 'Dev', short: 'Dev', tone: 'warning' },
+  { id: 'test', label: 'Test', short: 'Test', tone: 'accent' },
+  { id: 'release', label: 'Release', short: 'Release', tone: 'success' },
 ] as const;
 
 export const PRIORITIES = [
@@ -36,16 +34,12 @@ export function priorityRank(priority: string): number {
 
 export function statusTone(status: string): string {
   switch (status) {
-    case 'done':
+    case 'release':
       return 'badge-success';
-    case 'in_progress':
+    case 'dev':
       return 'badge-warning';
-    case 'in_review':
+    case 'test':
       return 'badge-info';
-    case 'todo':
-      return 'badge-primary';
-    case 'cancelled':
-      return 'badge-error';
     default:
       return 'badge-neutral';
   }
@@ -93,8 +87,7 @@ export function formatDateTime(value: string): string {
 }
 
 export function isOverdue(task: Task): boolean {
-  if (!task.due_date || task.status === 'done' || task.status === 'cancelled')
-    return false;
+  if (!task.due_date || task.status === 'release') return false;
   const today = new Date().toISOString().slice(0, 10);
   return task.due_date < today;
 }

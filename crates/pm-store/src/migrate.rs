@@ -321,6 +321,7 @@ pub fn migrate_db(conn: &Connection) -> Result<()> {
     add_column_if_missing(conn, "tasks", "cover_color", "TEXT")?;
     add_column_if_missing(conn, "attachments", "external_url", "TEXT")?;
     backfill_default_workspace(conn)?;
+    migrate_factory_statuses(conn)?;
     create_search_index(conn)?;
     Ok(())
 }
@@ -348,6 +349,26 @@ fn add_column_if_missing(
         "ALTER TABLE {table} ADD COLUMN {column} {definition}"
     ))
     .map_err(|error| AppError::Internal(format!("migrate {table}.{column}: {error}")))?;
+    Ok(())
+}
+
+/// Converts pre-factory workflow states into the canonical four project
+/// columns. Unknown legacy/custom states are kept visible by moving them back
+/// to backlog rather than leaving them outside the board.
+fn migrate_factory_statuses(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "UPDATE tasks SET status = 'backlog'
+         WHERE lower(status) IN ('todo', 'to_do', 'to do', 'triaged');
+         UPDATE tasks SET status = 'dev'
+         WHERE lower(status) IN ('in_progress', 'in progress', 'doing', 'development', 'implementing');
+         UPDATE tasks SET status = 'test'
+         WHERE lower(status) IN ('in_review', 'in review', 'review', 'testing', 'qa', 'verifying');
+         UPDATE tasks SET status = 'release'
+         WHERE lower(status) IN ('done', 'complete', 'completed', 'closed', 'released', 'cancelled', 'canceled');
+         UPDATE tasks SET status = 'backlog'
+         WHERE status NOT IN ('backlog', 'dev', 'test', 'release');",
+    )
+    .map_err(|error| AppError::Internal(format!("migrate factory statuses: {error}")))?;
     Ok(())
 }
 

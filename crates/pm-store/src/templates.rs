@@ -10,6 +10,26 @@ use rusqlite::Connection;
 pub fn list_templates() -> Vec<ProjectTemplate> {
     vec![
         ProjectTemplate {
+            id: "software-factory".into(),
+            name: "Agent software factory".into(),
+            description:
+                "Agent-operated delivery pipeline: backlog → dev → unit/e2e test → release".into(),
+            key: "SF".into(),
+            color: "#111827".into(),
+            labels: vec![
+                "agent-ready".into(),
+                "implementation".into(),
+                "unit-tests".into(),
+                "e2e-tests".into(),
+                "release".into(),
+            ],
+            starter_tasks: vec![
+                "Document repository setup, verification commands and release procedure".into(),
+                "Create the first agent-ready implementation task with acceptance criteria".into(),
+                "Run the unit-test and end-to-end-test evidence workflow once".into(),
+            ],
+        },
+        ProjectTemplate {
             id: "kanban".into(),
             name: "Team kanban".into(),
             description: "Simple flow board for ongoing operational work".into(),
@@ -100,6 +120,26 @@ pub fn instantiate_template(
             due_date: None,
         },
     )?;
+    if template.id == "software-factory" {
+        crate::projects::update_project(
+            conn,
+            &project.id,
+            &pm_core::UpdateProjectRequest {
+                key: None,
+                name: None,
+                description: None,
+                status: None,
+                lead_id: None,
+                color: None,
+                start_date: None,
+                due_date: None,
+                workflow_rules: Some(serde_json::json!({
+                    "require_assignee_to_start": true,
+                    "block_release_with_open_blockers": true
+                })),
+            },
+        )?;
+    }
     for label in &template.labels {
         let _ = crate::taxonomy::create_label(
             conn,

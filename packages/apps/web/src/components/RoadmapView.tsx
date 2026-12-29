@@ -218,9 +218,9 @@ export default function RoadmapView({
                           <StatusBadge
                             status={
                               sprint.status === 'completed'
-                                ? 'done'
+                                ? 'release'
                                 : sprint.status === 'active'
-                                  ? 'in_progress'
+                                  ? 'dev'
                                   : 'backlog'
                             }
                           />
@@ -236,8 +236,7 @@ export default function RoadmapView({
                           const sprintTasks = tasks.filter(
                             (task) =>
                               task.sprint_id === sprint.id &&
-                              task.status !== 'done' &&
-                              task.status !== 'cancelled'
+                              task.status !== 'release'
                           );
                           const points = sprintTasks.reduce(
                             (sum, task) => sum + task.estimate,

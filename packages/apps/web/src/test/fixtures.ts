@@ -133,7 +133,7 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     parent_id: null,
     title: 'Implement coverage',
     description: 'Raise confidence in the workspace',
-    status: 'todo',
+    status: 'backlog',
     priority: 'high',
     kind: 'story',
     assignee_id: member.id,
@@ -160,7 +160,7 @@ export const task = makeTask();
 export const overdueTask = makeTask({
   id: 't2',
   title: 'Overdue bug',
-  status: 'in_progress',
+  status: 'dev',
   priority: 'urgent',
   kind: 'bug',
   due_date: '2000-01-01',
@@ -170,7 +170,7 @@ export const overdueTask = makeTask({
 export const doneTask = makeTask({
   id: 't3',
   title: 'Completed chore',
-  status: 'done',
+  status: 'release',
   priority: 'low',
   kind: 'chore',
   assignee_id: secondMember.id,

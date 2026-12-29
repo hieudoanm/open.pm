@@ -26,15 +26,15 @@ fn project_workspace(conn: &rusqlite::Connection, project_id: &str) -> Option<St
     .ok()
 }
 
-/// Spawns the next instance when a recurring task transitions into `done` and
-/// records the recurrence in the audit feed.
-fn spawn_recurrence_if_newly_done(
+/// Spawns the next instance when a recurring task transitions into `release`
+/// and records the recurrence in the audit feed.
+fn spawn_recurrence_if_newly_released(
     conn: &rusqlite::Connection,
     before: Option<&Task>,
     task: &Task,
     actor: Option<&str>,
 ) -> Result<()> {
-    if task.status != "done" || !before.is_some_and(|prior| prior.status != "done") {
+    if task.status != "release" || !before.is_some_and(|prior| prior.status != "release") {
         return Ok(());
     }
     if let Some(next) = tasks::spawn_recurrence(conn, task)? {
@@ -146,7 +146,7 @@ pub async fn update(
             skip.push(assignee.clone());
         }
     }
-    spawn_recurrence_if_newly_done(&conn, previous.as_ref(), &task, actor)?;
+    spawn_recurrence_if_newly_released(&conn, previous.as_ref(), &task, actor)?;
     notify::notify_watchers(
         &conn,
         &task.id,
@@ -180,7 +180,7 @@ pub async fn move_task(
             task.status.replace('_', " ")
         ),
     )?;
-    spawn_recurrence_if_newly_done(&conn, before.as_ref(), &task, task.assignee_id.as_deref())?;
+    spawn_recurrence_if_newly_released(&conn, before.as_ref(), &task, task.assignee_id.as_deref())?;
     notify::notify_watchers(
         &conn,
         &task.id,

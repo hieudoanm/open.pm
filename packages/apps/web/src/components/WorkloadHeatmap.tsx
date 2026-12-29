@@ -45,8 +45,7 @@ export default function WorkloadHeatmap({
     for (const task of tasks) {
       if (
         !task.assignee_id ||
-        task.status === 'done' ||
-        task.status === 'cancelled'
+        task.status === 'release'
       ) {
         continue;
       }

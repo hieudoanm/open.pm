@@ -166,7 +166,7 @@ export default function CalendarView({
                       key={task.id}
                       type="button"
                       className={`block w-full truncate rounded px-1 py-0.5 text-left text-xs hover:bg-base-200 ${
-                        task.status === 'done'
+                        task.status === 'release'
                           ? 'line-through opacity-50'
                           : ''
                       }`}

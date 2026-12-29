@@ -156,7 +156,7 @@ describe('useWorkspace', () => {
         project_id: 'p1',
         title: 'Task',
         description: '',
-        status: 'todo',
+        status: 'backlog',
         priority: 'medium',
         kind: 'task',
         sprint_id: null,
@@ -174,7 +174,7 @@ describe('useWorkspace', () => {
       await result.current.updateTask('t1', { title: 'Updated' });
     });
     await act(async () => {
-      await result.current.moveTask('t1', 'done', 0);
+      await result.current.moveTask('t1', 'release', 0);
     });
     await act(async () => {
       await result.current.deleteTask('t1');

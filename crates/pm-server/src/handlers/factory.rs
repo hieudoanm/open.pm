@@ -1,0 +1,88 @@
+//! Agent-facing software-factory endpoints. These routes provide a compact,
+//! machine-readable operating contract on top of the normal task APIs.
+
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::response::Json;
+use pm_core::{
+    FactoryAdvanceRequest, FactoryAdvanceResponse, FactoryBoard, FactoryClaimResponse, Result,
+};
+
+use super::{connection, not_found};
+use crate::auth::{CurrentUser, CurrentWorkspace};
+use crate::state::AppState;
+
+pub async fn board(
+    State(state): State<Arc<AppState>>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
+    Path(id_or_key): Path<String>,
+) -> Result<Json<FactoryBoard>> {
+    let conn = connection(&state).await?;
+    pm_store::factory::board(&conn, &workspace.0, &id_or_key)?
+        .map(Json)
+        .ok_or_else(|| not_found("project"))
+}
+
+pub async fn claim(
+    State(state): State<Arc<AppState>>,
+    axum::Extension(current): axum::Extension<CurrentUser>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
+    Path(id_or_key): Path<String>,
+) -> Result<Json<FactoryClaimResponse>> {
+    let Some(member_id) = current.0.member_id.as_deref() else {
+        return Err(pm_core::AppError::BadRequest(
+            "factory claims require a user linked to a member profile".into(),
+        ));
+    };
+    let conn = connection(&state).await?;
+    let response = pm_store::factory::claim_next(&conn, &workspace.0, &id_or_key, member_id)?
+        .ok_or_else(|| not_found("project"))?;
+    if let Some(task) = &response.task {
+        pm_store::activity::record_activity(
+            &conn,
+            Some(&task.project_id),
+            Some(&task.id),
+            Some(member_id),
+            "factory.claimed",
+            &format!("Agent claimed “{}” in dev", task.title),
+        )?;
+        super::notify::auto_watch(&conn, &task.id, Some(member_id));
+    }
+    Ok(Json(response))
+}
+
+pub async fn advance(
+    State(state): State<Arc<AppState>>,
+    axum::Extension(current): axum::Extension<CurrentUser>,
+    Path(task_id): Path<String>,
+    body: Option<Json<FactoryAdvanceRequest>>,
+) -> Result<Json<FactoryAdvanceResponse>> {
+    let request = body.map(|Json(value)| value).unwrap_or_default();
+    let actor = current.0.member_id.as_deref();
+    let conn = connection(&state).await?;
+    let response = pm_store::factory::advance(&conn, &task_id, &request, actor)?
+        .ok_or_else(|| not_found("task"))?;
+    pm_store::activity::record_activity(
+        &conn,
+        Some(&response.task.project_id),
+        Some(&response.task.id),
+        actor.or(response.task.assignee_id.as_deref()),
+        "factory.advanced",
+        &format!(
+            "Agent advanced “{}” from {} to {}",
+            response.task.title, response.from, response.to
+        ),
+    )?;
+    let workspace_id: Option<String> = conn
+        .query_row(
+            "SELECT workspace_id FROM projects WHERE id = ?1",
+            rusqlite::params![response.task.project_id],
+            |row| row.get(0),
+        )
+        .ok();
+    if let Some(workspace_id) = workspace_id {
+        crate::automation_hooks::after_status_change(&conn, &workspace_id, &response.task);
+    }
+    Ok(Json(response))
+}

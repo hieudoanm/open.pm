@@ -17,6 +17,7 @@ pub mod automation;
 pub mod bulk;
 pub mod collaboration;
 pub mod comments;
+pub mod factory;
 pub mod health_reports;
 pub mod import_export;
 pub mod labels;

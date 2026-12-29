@@ -419,6 +419,16 @@ pub struct InboundEmailRequest {
     pub from: String,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FactoryAdvanceRequest {
+    #[serde(default)]
+    pub unit_tests_passed: bool,
+    #[serde(default)]
+    pub e2e_tests_passed: bool,
+    #[serde(default)]
+    pub evidence: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct VoteRequest {
     pub member_id: String,

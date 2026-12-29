@@ -66,7 +66,7 @@ fn task_request(project_id: &str, title: &str) -> CreateTaskRequest {
         project_id: project_id.into(),
         title: title.into(),
         description: "Task description".into(),
-        status: "todo".into(),
+        status: "backlog".into(),
         priority: "high".into(),
         kind: "story".into(),
         sprint_id: None,
@@ -456,7 +456,7 @@ fn task_lifecycle_filters_labels_moves_and_completion_work() {
     ));
 
     let mut first_request = task_request(&project.id, " First task ");
-    first_request.status = "done".into();
+    first_request.status = "release".into();
     first_request.estimate = -4.0;
     first_request.sprint_id = Some(sprint.id.clone());
     first_request.assignee_id = Some(member.id.clone());
@@ -486,7 +486,7 @@ fn task_lifecycle_filters_labels_moves_and_completion_work() {
 
     let query = TaskListQuery {
         project_id: Some(project.id.clone()),
-        status: Some("todo".into()),
+        status: Some("backlog".into()),
         assignee_id: None,
         sprint_id: None,
         search: Some("second".into()),
@@ -515,7 +515,7 @@ fn task_lifecycle_filters_labels_moves_and_completion_work() {
     let update = UpdateTaskRequest {
         title: Some(" Updated task ".into()),
         description: Some(" Updated description ".into()),
-        status: Some("in_progress".into()),
+        status: Some("dev".into()),
         priority: Some("urgent".into()),
         kind: Some("bug".into()),
         sprint_id: Some(None),
@@ -535,7 +535,7 @@ fn task_lifecycle_filters_labels_moves_and_completion_work() {
         .expect("update task")
         .expect("task exists");
     assert_eq!(updated.title, "Updated task");
-    assert_eq!(updated.status, "in_progress");
+    assert_eq!(updated.status, "dev");
     assert_eq!(updated.priority, "urgent");
     assert_eq!(updated.kind, "bug");
     assert!(updated.sprint_id.is_none());
@@ -561,18 +561,18 @@ fn task_lifecycle_filters_labels_moves_and_completion_work() {
             .is_none()
     );
 
-    let moved = tasks::move_task(&conn, &second.id, "done", -3)
+    let moved = tasks::move_task(&conn, &second.id, "release", -3)
         .expect("move")
         .expect("task exists");
-    assert_eq!(moved.status, "done");
+    assert_eq!(moved.status, "release");
     assert_eq!(moved.position, 0);
     assert!(moved.completed_at.is_some());
-    let reopened = tasks::move_task(&conn, &second.id, "todo", 2)
+    let reopened = tasks::move_task(&conn, &second.id, "backlog", 2)
         .expect("reopen")
         .expect("task exists");
     assert!(reopened.completed_at.is_none());
     assert!(
-        tasks::move_task(&conn, "missing", "todo", 0)
+        tasks::move_task(&conn, "missing", "backlog", 0)
             .expect("move missing")
             .is_none()
     );
@@ -1133,7 +1133,7 @@ fn saved_views_are_scoped_to_their_owner() {
         &pm_core::CreateSavedViewRequest {
             name: "My bugs".into(),
             view: "table".into(),
-            filters: serde_json::json!({ "status": "todo" }),
+            filters: serde_json::json!({ "status": "backlog" }),
         },
     )
     .expect("create view");
@@ -1325,7 +1325,7 @@ fn recurring_tasks_spawn_next_instance_with_shifted_dates() {
     request.due_date = Some("2026-01-08".into());
     let mut task = tasks::create_task(&conn, &request).expect("recurring task");
     assert_eq!(task.recurrence, "weekly");
-    task.status = "done".to_string();
+    task.status = "release".to_string();
     task.completed_at = Some(crate::now());
 
     let next = tasks::spawn_recurrence(&conn, &task)
@@ -1337,7 +1337,7 @@ fn recurring_tasks_spawn_next_instance_with_shifted_dates() {
     assert_eq!(next.recurrence_of.as_deref(), Some(task.id.as_str()));
 
     let mut plain = tasks::create_task(&conn, &task_request(&project.id, "Plain")).expect("plain");
-    plain.status = "done".to_string();
+    plain.status = "release".to_string();
     assert!(
         tasks::spawn_recurrence(&conn, &plain)
             .expect("no spawn")
@@ -1353,7 +1353,7 @@ fn importers_parse_csv_github_and_jira() {
     assert_eq!(tasks[0].title, "Write docs");
     assert_eq!(tasks[0].estimate, 3.0);
     assert_eq!(tasks[1].title, "Quoted, comma");
-    assert_eq!(tasks[1].status, "in_progress");
+    assert_eq!(tasks[1].status, "dev");
     assert!(importers::tasks_from_csv("name\nonly names", "p1").is_err());
     assert!(importers::tasks_from_csv("", "p1").is_err());
 
@@ -1366,7 +1366,7 @@ fn importers_parse_csv_github_and_jira() {
     let tasks = importers::tasks_from_github(&github, "p1").expect("github");
     assert_eq!(tasks.len(), 2);
     assert_eq!(tasks[0].kind, "bug");
-    assert_eq!(tasks[1].status, "done");
+    assert_eq!(tasks[1].status, "release");
     assert!(importers::tasks_from_github("not json", "p1").is_err());
 
     let jira = serde_json::json!({
@@ -1387,7 +1387,7 @@ fn importers_parse_csv_github_and_jira() {
     .to_string();
     let tasks = importers::tasks_from_jira(&jira, "p1").expect("jira");
     assert_eq!(tasks.len(), 1);
-    assert_eq!(tasks[0].status, "in_progress");
+    assert_eq!(tasks[0].status, "dev");
     assert_eq!(tasks[0].priority, "urgent");
     assert_eq!(tasks[0].kind, "story");
     assert_eq!(tasks[0].due_date.as_deref(), Some("2026-03-05"));
@@ -1682,7 +1682,7 @@ fn health_reports_metrics_trend_and_csv() {
         &conn,
         &done.id,
         &UpdateTaskRequest {
-            status: Some("done".into()),
+            status: Some("release".into()),
             ..empty_task_update()
         },
     )
@@ -1870,11 +1870,11 @@ fn automation_rules_crud_and_firing() {
         &conn,
         &pm_core::CreateAutomationRuleRequest {
             project_id: project.id.clone(),
-            name: "Auto-close done".into(),
+            name: "Auto-close release".into(),
             trigger_type: "status_change".into(),
-            trigger_config: serde_json::json!({"status": "done"}),
+            trigger_config: serde_json::json!({"status": "release"}),
             action_type: "move_status".into(),
-            action_config: serde_json::json!({"status": "done"}),
+            action_config: serde_json::json!({"status": "release"}),
         },
     )
     .expect("rule");
@@ -1917,9 +1917,9 @@ fn automation_evaluates_status_change_trigger() {
         &conn,
         &pm_core::CreateAutomationRuleRequest {
             project_id: project.id.clone(),
-            name: "Archive done cards".into(),
+            name: "Archive release cards".into(),
             trigger_type: "status_change".into(),
-            trigger_config: serde_json::json!({"status": "done"}),
+            trigger_config: serde_json::json!({"status": "release"}),
             action_type: "add_label".into(),
             action_config: serde_json::json!({"label": "shipped"}),
         },
@@ -1929,7 +1929,7 @@ fn automation_evaluates_status_change_trigger() {
     let mut done_task = tasks::get_task(&conn, &task.id)
         .expect("get")
         .expect("task");
-    done_task.status = "done".into();
+    done_task.status = "release".into();
     automation::evaluate_task_event(&conn, "ws-default", &done_task, "status_change")
         .expect("evaluate");
     // evaluation is best-effort; the important part is it does not error
@@ -2048,4 +2048,48 @@ fn link_attachments_carry_external_url() {
         attachment.external_url.as_deref(),
         Some("https://example.com/doc")
     );
+}
+
+#[test]
+fn factory_status_migration_converts_legacy_and_unknown_states() {
+    let conn = connection();
+    let (_member, _project, task) = fixture_task(&conn);
+    for (legacy, canonical) in [
+        ("todo", "backlog"),
+        ("in_progress", "dev"),
+        ("in_review", "test"),
+        ("done", "release"),
+        ("cancelled", "release"),
+        ("custom-state", "backlog"),
+    ] {
+        conn.execute(
+            "UPDATE tasks SET status = ?2 WHERE id = ?1",
+            rusqlite::params![task.id, legacy],
+        )
+        .expect("write legacy status");
+        migrate_db(&conn).expect("remigrate");
+        let status: String = conn
+            .query_row(
+                "SELECT status FROM tasks WHERE id = ?1",
+                rusqlite::params![task.id],
+                |row| row.get(0),
+            )
+            .expect("read migrated status");
+        assert_eq!(status, canonical, "legacy status {legacy}");
+    }
+}
+
+#[test]
+fn factory_status_normalization_accepts_legacy_aliases_and_rejects_unknown_input() {
+    assert_eq!(tasks::normalize_status("todo").expect("todo"), "backlog");
+    assert_eq!(
+        tasks::normalize_status("in progress").expect("progress"),
+        "dev"
+    );
+    assert_eq!(
+        tasks::normalize_status("in_review").expect("review"),
+        "test"
+    );
+    assert_eq!(tasks::normalize_status("done").expect("done"), "release");
+    assert!(tasks::normalize_status("not-a-column").is_err());
 }

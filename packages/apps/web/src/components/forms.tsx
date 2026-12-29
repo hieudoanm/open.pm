@@ -72,7 +72,7 @@ export function TaskFormModal({
     project_id: task?.project_id ?? fallbackProject,
     title: task?.title ?? '',
     description: task?.description ?? '',
-    status: task?.status ?? 'todo',
+    status: task?.status ?? 'backlog',
     priority: task?.priority ?? 'medium',
     kind: task?.kind ?? 'task',
     sprint_id: task?.sprint_id ?? null,
@@ -355,8 +355,10 @@ export function ProjectFormModal({
   const [rules, setRules] = useState({
     require_assignee_to_start:
       project?.workflow_rules?.require_assignee_to_start ?? false,
-    block_done_with_open_blockers:
-      project?.workflow_rules?.block_done_with_open_blockers ?? false,
+    block_release_with_open_blockers:
+      project?.workflow_rules?.block_release_with_open_blockers ??
+      project?.workflow_rules?.block_done_with_open_blockers ??
+      false,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -505,15 +507,15 @@ export function ProjectFormModal({
               <input
                 type="checkbox"
                 className="checkbox checkbox-sm"
-                checked={rules.block_done_with_open_blockers}
+                checked={rules.block_release_with_open_blockers}
                 onChange={(event) =>
                   setRules({
                     ...rules,
-                    block_done_with_open_blockers: event.target.checked,
+                    block_release_with_open_blockers: event.target.checked,
                   })
                 }
               />
-              Block completion while open blockers remain
+              Block release while open blockers remain
             </label>
           </fieldset>
         ) : null}

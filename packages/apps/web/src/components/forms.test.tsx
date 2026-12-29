@@ -48,7 +48,7 @@ describe('form modals', () => {
       target: { value: 'New description' },
     });
     fireEvent.change(screen.getByLabelText('Status'), {
-      target: { value: 'in_review' },
+      target: { value: 'test' },
     });
     fireEvent.change(screen.getByLabelText('Priority'), {
       target: { value: 'urgent' },
@@ -80,7 +80,7 @@ describe('form modals', () => {
         project_id: secondProject.id,
         title: 'Updated coverage',
         description: 'New description',
-        status: 'in_review',
+        status: 'test',
         priority: 'urgent',
         kind: 'bug',
         sprint_id: null,
@@ -121,7 +121,7 @@ describe('form modals', () => {
       expect.objectContaining({
         project_id: project.id,
         sprint_id: sprint.id,
-        status: 'todo',
+        status: 'backlog',
       })
     );
   });
@@ -173,7 +173,7 @@ describe('form modals', () => {
       start_date: '2026-02-01',
       due_date: '2026-02-28',
       workflow_rules: {
-        block_done_with_open_blockers: false,
+        block_release_with_open_blockers: false,
         require_assignee_to_start: false,
       },
     });

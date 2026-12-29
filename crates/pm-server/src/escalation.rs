@@ -26,7 +26,7 @@ fn escalate(conn: &rusqlite::Connection) -> pm_core::Result<()> {
                     CASE WHEN due_date < date('now') THEN 'overdue' ELSE 'due_soon' END AS state
              FROM tasks
              WHERE due_date IS NOT NULL
-               AND status NOT IN ('done', 'cancelled')
+               AND status != 'release'
                AND date(due_date) <= date('now', '+' || ?1 || ' days')",
         )
         .map_err(|error| pm_core::AppError::Internal(format!("prepare escalation: {error}")))?;

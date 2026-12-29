@@ -26,7 +26,7 @@ const ACTIONS = [
   { id: 'create_task', label: 'Create a card' },
 ];
 
-const STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done'];
+const STATUSES = ['backlog', 'dev', 'test', 'release'];
 
 export default function AutomationPanel({
   projectId,
@@ -40,9 +40,9 @@ export default function AutomationPanel({
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [triggerType, setTriggerType] = useState('status_change');
-  const [triggerStatus, setTriggerStatus] = useState('done');
+  const [triggerStatus, setTriggerStatus] = useState('release');
   const [actionType, setActionType] = useState('set_status');
-  const [actionStatus, setActionStatus] = useState('done');
+  const [actionStatus, setActionStatus] = useState('release');
   const [actionLabel, setActionLabel] = useState('');
   const [actionTitle, setActionTitle] = useState('');
 

@@ -173,8 +173,8 @@ export default function BoardView({
     <div className="flex h-full flex-col">
       <PageHeader
         eyebrow="Execution"
-        title="Kanban board"
-        description="Drag work across the delivery workflow or use card controls for keyboard-accessible movement."
+        title="Software factory board"
+        description="Move work through backlog, dev, unit/e2e test and release. Drag cards or use the accessible controls."
         actions={
           <>
             <select

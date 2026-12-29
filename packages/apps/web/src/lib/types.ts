@@ -320,6 +320,8 @@ export interface Dashboard {
 
 export interface WorkflowRules {
   require_assignee_to_start?: boolean;
+  block_release_with_open_blockers?: boolean;
+  /** Legacy pre-factory rule key still returned by older workspaces. */
   block_done_with_open_blockers?: boolean;
 }
 

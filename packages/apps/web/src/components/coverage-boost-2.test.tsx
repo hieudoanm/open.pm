@@ -56,7 +56,7 @@ const comment: Comment = {
 const blockerTask = makeTask({
   id: 'blocker1',
   title: 'Blocking infrastructure',
-  status: 'in_progress',
+  status: 'dev',
   position: 5,
 });
 
@@ -119,7 +119,7 @@ describe('TaskDrawer dependencies and watchers', () => {
           if (inner.includes('/dependencies'))
             return Promise.resolve({
               blockers: [
-                { id: blockerTask.id, title: blockerTask.title, status: 'in_progress' },
+                { id: blockerTask.id, title: blockerTask.title, status: 'dev' },
               ],
               blocking: [],
             });
@@ -148,9 +148,9 @@ describe('TaskDrawer dependencies and watchers', () => {
   it('removes a blocker and renders blocking relationships', async () => {
     mockDrawerApi({
       blockers: [
-        { id: blockerTask.id, title: blockerTask.title, status: 'in_progress' },
+        { id: blockerTask.id, title: blockerTask.title, status: 'dev' },
       ],
-      blocking: [{ id: 'other', title: 'Downstream report', status: 'todo' }],
+      blocking: [{ id: 'other', title: 'Downstream report', status: 'backlog' }],
     });
     renderDrawer();
     expect(await screen.findByText('Blocking')).toBeTruthy();

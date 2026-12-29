@@ -13,6 +13,7 @@ pub mod connection;
 pub mod dashboard;
 pub mod dependencies;
 pub mod export;
+pub mod factory;
 pub mod health;
 pub mod import;
 pub mod importers;

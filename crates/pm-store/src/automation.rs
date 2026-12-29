@@ -218,7 +218,7 @@ fn apply_action(
                 .action_config
                 .get("status")
                 .and_then(|v| v.as_str())
-                .unwrap_or("done");
+                .unwrap_or("release");
             crate::tasks::update_task(
                 conn,
                 &task.id,
@@ -394,7 +394,7 @@ pub fn run_scheduled(conn: &Connection, workspace_id: &str) -> Result<()> {
                     .prepare(
                         "SELECT id FROM tasks
                          WHERE project_id = ?1 AND due_date IS NOT NULL
-                           AND status NOT IN ('done', 'cancelled')
+                           AND status != 'release'
                            AND date(due_date) <= date('now', '+' || ?2 || ' days')",
                     )
                     .map_err(|error| internal("prepare due scan", error))?;

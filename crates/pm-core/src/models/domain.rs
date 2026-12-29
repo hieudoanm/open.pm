@@ -457,6 +457,46 @@ pub struct ProjectTemplate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryColumn {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub agent_action: String,
+    pub position: i64,
+    pub task_count: i64,
+    pub tasks: Vec<Task>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryTransition {
+    pub from: String,
+    pub to: String,
+    pub action: String,
+    pub requirements: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryBoard {
+    pub project: Project,
+    pub columns: Vec<FactoryColumn>,
+    pub transitions: Vec<FactoryTransition>,
+    pub agent_instructions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryClaimResponse {
+    pub task: Option<Task>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryAdvanceResponse {
+    pub task: Task,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Health {
     pub status: String,
     pub service: String,

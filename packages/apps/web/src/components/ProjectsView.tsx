@@ -174,7 +174,7 @@ export default function ProjectsView({
                   <div className="text-base-content/55 mt-4 flex items-center justify-between text-xs">
                     <span>
                       {summary?.done_count ?? 0}/{summary?.task_count ?? 0} work
-                      items done
+                      items released
                     </span>
                     <span>{percent}%</span>
                   </div>

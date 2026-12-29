@@ -298,14 +298,14 @@ describe('WorkspaceApp', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Board/ }));
     fireEvent.click(screen.getAllByLabelText('Move forward')[0]);
-    expect(state.moveTask).toHaveBeenCalledWith(task.id, 'in_progress', 0);
+    expect(state.moveTask).toHaveBeenCalledWith(task.id, 'dev', 0);
 
     fireEvent.click(screen.getByRole('button', { name: /Table/ }));
     fireEvent.change(screen.getByDisplayValue('To do'), {
-      target: { value: 'in_progress' },
+      target: { value: 'dev' },
     });
     expect(state.updateTask).toHaveBeenCalledWith(task.id, {
-      status: 'in_progress',
+      status: 'dev',
     });
   });
 

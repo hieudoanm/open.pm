@@ -26,9 +26,9 @@ pub fn dashboard(conn: &Connection, workspace_id: &str) -> Result<Dashboard> {
         let (task_count, done_count, open_points, overdue_count): (i64, i64, f64, i64) = conn
             .query_row(
                 "SELECT COUNT(*),
-                        COALESCE(SUM(status = 'done'), 0),
-                        COALESCE(SUM(CASE WHEN status NOT IN ('done', 'cancelled') THEN estimate ELSE 0 END), 0),
-                        COALESCE(SUM(CASE WHEN status NOT IN ('done', 'cancelled') AND due_date IS NOT NULL AND due_date < date('now') THEN 1 ELSE 0 END), 0)
+                        COALESCE(SUM(status = 'release'), 0),
+                        COALESCE(SUM(CASE WHEN status != 'release' THEN estimate ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN status != 'release' AND due_date IS NOT NULL AND due_date < date('now') THEN 1 ELSE 0 END), 0)
                  FROM tasks WHERE project_id = ?1",
                 params![project.id],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
@@ -48,10 +48,10 @@ pub fn dashboard(conn: &Connection, workspace_id: &str) -> Result<Dashboard> {
         let (assigned_count, in_progress_count, open_points, overdue_count): (i64, i64, f64, i64) = conn
             .query_row(
                 "SELECT COUNT(*),
-                        COALESCE(SUM(status = 'in_progress'), 0),
-                        COALESCE(SUM(CASE WHEN status NOT IN ('done', 'cancelled') THEN estimate ELSE 0 END), 0),
-                        COALESCE(SUM(CASE WHEN status NOT IN ('done', 'cancelled') AND due_date IS NOT NULL AND due_date < date('now') THEN 1 ELSE 0 END), 0)
-                 FROM tasks WHERE assignee_id = ?1 AND status != 'cancelled'",
+                        COALESCE(SUM(status = 'dev'), 0),
+                        COALESCE(SUM(CASE WHEN status != 'release' THEN estimate ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN status != 'release' AND due_date IS NOT NULL AND due_date < date('now') THEN 1 ELSE 0 END), 0)
+                 FROM tasks WHERE assignee_id = ?1 AND status != 'release'",
                 params![member.id],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
@@ -83,20 +83,18 @@ pub fn dashboard(conn: &Connection, workspace_id: &str) -> Result<Dashboard> {
         )?,
         open_task_count: scalar_i64(
             conn,
-            &format!(
-                "SELECT COUNT(*) FROM tasks WHERE status NOT IN ('done', 'cancelled') AND {WS}"
-            ),
+            &format!("SELECT COUNT(*) FROM tasks WHERE status != 'release' AND {WS}"),
             workspace_id,
         )?,
         done_task_count: scalar_i64(
             conn,
-            &format!("SELECT COUNT(*) FROM tasks WHERE status = 'done' AND {WS}"),
+            &format!("SELECT COUNT(*) FROM tasks WHERE status = 'release' AND {WS}"),
             workspace_id,
         )?,
         overdue_task_count: scalar_i64(
             conn,
             &format!(
-                "SELECT COUNT(*) FROM tasks WHERE status NOT IN ('done', 'cancelled') AND due_date IS NOT NULL AND due_date < date('now') AND {WS}"
+                "SELECT COUNT(*) FROM tasks WHERE status != 'release' AND due_date IS NOT NULL AND due_date < date('now') AND {WS}"
             ),
             workspace_id,
         )?,
@@ -108,7 +106,7 @@ pub fn dashboard(conn: &Connection, workspace_id: &str) -> Result<Dashboard> {
         open_points: scalar_f64(
             conn,
             &format!(
-                "SELECT COALESCE(SUM(estimate), 0) FROM tasks WHERE status NOT IN ('done', 'cancelled') AND {WS}"
+                "SELECT COALESCE(SUM(estimate), 0) FROM tasks WHERE status != 'release' AND {WS}"
             ),
             workspace_id,
         )?,
@@ -136,7 +134,7 @@ fn velocity(conn: &Connection, workspace_id: &str) -> Result<Vec<SprintVelocity>
             "SELECT sprints.id, sprints.name, sprints.project_id,
                     COALESCE(SUM(tasks.estimate), 0), COUNT(tasks.id)
              FROM sprints
-             JOIN tasks ON tasks.sprint_id = sprints.id AND tasks.status = 'done'
+             JOIN tasks ON tasks.sprint_id = sprints.id AND tasks.status = 'release'
              JOIN projects ON projects.id = sprints.project_id AND projects.workspace_id = ?1
              GROUP BY sprints.id
              ORDER BY sprints.end_date DESC NULLS LAST
@@ -195,7 +193,7 @@ fn burndown(conn: &Connection, workspace_id: &str) -> Result<Vec<BurndownPoint>>
 fn avg_cycle_days(conn: &Connection, workspace_id: &str) -> Result<f64> {
     conn.query_row(
         "SELECT COALESCE(AVG(julianday(completed_at) - julianday(created_at)), 0)
-         FROM tasks WHERE completed_at IS NOT NULL AND status = 'done'
+         FROM tasks WHERE completed_at IS NOT NULL AND status = 'release'
          AND project_id IN (SELECT id FROM projects WHERE workspace_id = ?1)",
         params![workspace_id],
         |row| row.get(0),

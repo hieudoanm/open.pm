@@ -25,7 +25,7 @@ describe('shared UI primitives', () => {
   it('renders workflow badges', () => {
     render(
       <>
-        <StatusBadge status="in_progress" />
+        <StatusBadge status="dev" />
         <PriorityBadge priority="urgent" />
       </>
     );

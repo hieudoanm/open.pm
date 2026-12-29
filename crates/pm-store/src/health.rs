@@ -20,9 +20,9 @@ pub fn project_health(conn: &Connection, project_id: &str) -> Result<Option<Proj
     ) = conn
         .query_row(
             "SELECT COUNT(*),
-                    COALESCE(SUM(status = 'done'), 0),
-                    COALESCE(SUM(due_date < date('now') AND status NOT IN ('done', 'cancelled')), 0),
-                    COALESCE(SUM(CASE WHEN status NOT IN ('done', 'cancelled') THEN estimate ELSE 0 END), 0),
+                    COALESCE(SUM(status = 'release'), 0),
+                    COALESCE(SUM(due_date < date('now') AND status != 'release'), 0),
+                    COALESCE(SUM(CASE WHEN status != 'release' THEN estimate ELSE 0 END), 0),
                     COALESCE(SUM(estimate), 0)
              FROM tasks WHERE project_id = ?1",
             params![project_id],

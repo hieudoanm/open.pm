@@ -120,9 +120,9 @@ describe('TableView bulk operations and saved views', () => {
     expect(await screen.findByText('1 selected')).toBeTruthy();
 
     const selects = screen.getAllByDisplayValue('Set status…');
-    fireEvent.change(selects[0], { target: { value: 'done' } });
+    fireEvent.change(selects[0], { target: { value: 'release' } });
     await waitFor(() =>
-      expect(onUpdateTask).toHaveBeenCalledWith(task.id, { status: 'done' })
+      expect(onUpdateTask).toHaveBeenCalledWith(task.id, { status: 'release' })
     );
   });
 
@@ -176,7 +176,7 @@ describe('TableView bulk operations and saved views', () => {
       id: 'v1',
       name: 'My open work',
       view: 'table',
-      filters: { query: 'coverage', status: 'todo', assignee: member.id },
+      filters: { query: 'coverage', status: 'backlog', assignee: member.id },
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     };

@@ -1,6 +1,8 @@
 //! Thin `pm` executable. Product behavior lives in the library crates so it can
 //! be embedded, tested and reused independently of command-line parsing.
 
+mod figlet;
+
 use pm_store::{
     ConnectionManager, data_dir, export::export_workspace, migrate_db, seed::seed_if_empty,
 };
@@ -20,6 +22,12 @@ Usage:
   pm tasks list         List tasks from a running server (remote mode)
   pm tasks move <id> <status>
                         Move a task on a running server (remote mode)
+  pm factory board <project-id-or-key>
+                        Read the agent software-factory board (remote mode)
+  pm factory claim <project-id-or-key>
+                        Claim the next backlog item into dev (remote mode)
+  pm factory advance <task-id> [--unit-tests-passed] [--e2e-tests-passed] [--evidence TEXT]
+                        Advance a task one factory column (remote mode)
   pm --help             Show this message
   pm --version          Show the version
 
@@ -30,7 +38,7 @@ Environment:
   PM_SEED_DEMO=false    Disable first-run demo data
   PM_WEB_DIST           Static UI directory (default packages/apps/web/out)
   PM_API_URL            Remote server for `pm tasks` (default http://localhost:8080)
-  PM_API_TOKEN          API token for `pm tasks` remote mode";
+  PM_API_TOKEN          API token for `pm tasks` and `pm factory` remote mode";
 
 fn database_path() -> std::path::PathBuf {
     data_dir().join("open-pm.db")
@@ -48,6 +56,7 @@ fn open_database() -> Result<rusqlite::Connection, String> {
 
 #[tokio::main]
 async fn main() {
+    eprintln!("{}", figlet::self_banner());
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         println!("{USAGE}");
@@ -109,6 +118,12 @@ async fn main() {
         Some("tasks") => {
             if let Err(error) = remote_tasks(&args[1..]).await {
                 eprintln!("pm tasks: {error}");
+                std::process::exit(1);
+            }
+        }
+        Some("factory") => {
+            if let Err(error) = remote_factory(&args[1..]).await {
+                eprintln!("pm factory: {error}");
                 std::process::exit(1);
             }
         }
@@ -214,6 +229,115 @@ fn remote_client() -> Result<(reqwest::Client, String, String), String> {
         .build()
         .map_err(|error| error.to_string())?;
     Ok((client, base.trim_end_matches('/').to_string(), token))
+}
+
+fn flag_present(args: &[String], name: &str) -> bool {
+    args.iter().any(|arg| arg == name)
+}
+
+async fn response_error(response: reqwest::Response, action: &str) -> String {
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    format!("{action} failed with {status}: {body}")
+}
+
+async fn remote_factory(args: &[String]) -> Result<(), String> {
+    let (client, base, token) = remote_client()?;
+    match args.first().map(String::as_str) {
+        Some("board") => {
+            let project = args
+                .get(1)
+                .ok_or_else(|| "project id or key is required".to_string())?;
+            let response = client
+                .get(format!("{base}/api/factory/projects/{project}"))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(|error| error.to_string())?;
+            if !response.status().is_success() {
+                return Err(response_error(response, "factory board").await);
+            }
+            let board: serde_json::Value = response.json().await.map_err(|error| error.to_string())?;
+            println!(
+                "{} — {}",
+                board["project"]["key"].as_str().unwrap_or_default(),
+                board["project"]["name"].as_str().unwrap_or_default()
+            );
+            for column in board["columns"].as_array().cloned().unwrap_or_default() {
+                println!(
+                    "
+{} ({})",
+                    column["label"].as_str().unwrap_or_default(),
+                    column["task_count"].as_i64().unwrap_or_default()
+                );
+                for task in column["tasks"].as_array().cloned().unwrap_or_default() {
+                    println!(
+                        "  {:<38} {:<8} {}",
+                        task["id"].as_str().unwrap_or_default(),
+                        task["priority"].as_str().unwrap_or_default(),
+                        task["title"].as_str().unwrap_or_default()
+                    );
+                }
+            }
+            println!("
+Agent instructions:");
+            for instruction in board["agent_instructions"].as_array().cloned().unwrap_or_default() {
+                println!("- {}", instruction.as_str().unwrap_or_default());
+            }
+            Ok(())
+        }
+        Some("claim") => {
+            let project = args
+                .get(1)
+                .ok_or_else(|| "project id or key is required".to_string())?;
+            let response = client
+                .post(format!("{base}/api/factory/projects/{project}/claim"))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(|error| error.to_string())?;
+            if !response.status().is_success() {
+                return Err(response_error(response, "factory claim").await);
+            }
+            let claim: serde_json::Value = response.json().await.map_err(|error| error.to_string())?;
+            println!("{}", claim["message"].as_str().unwrap_or_default());
+            if let Some(id) = claim["task"]["id"].as_str() {
+                println!("{id}");
+            }
+            Ok(())
+        }
+        Some("advance") => {
+            let task_id = args
+                .get(1)
+                .ok_or_else(|| "task id is required".to_string())?;
+            let payload = serde_json::json!({
+                "unit_tests_passed": flag_present(args, "--unit-tests-passed"),
+                "e2e_tests_passed": flag_present(args, "--e2e-tests-passed"),
+                "evidence": flag_value(args, "--evidence").unwrap_or(""),
+            });
+            let response = client
+                .post(format!("{base}/api/factory/tasks/{task_id}/advance"))
+                .bearer_auth(&token)
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|error| error.to_string())?;
+            if !response.status().is_success() {
+                return Err(response_error(response, "factory advance").await);
+            }
+            let advanced: serde_json::Value = response.json().await.map_err(|error| error.to_string())?;
+            println!(
+                "advanced {} from {} to {}",
+                advanced["task"]["id"].as_str().unwrap_or(task_id),
+                advanced["from"].as_str().unwrap_or_default(),
+                advanced["to"].as_str().unwrap_or_default()
+            );
+            Ok(())
+        }
+        _ => Err(
+            "usage: pm factory board|claim <project-id-or-key> | pm factory advance <task-id> [--unit-tests-passed] [--e2e-tests-passed] [--evidence TEXT]".into(),
+        ),
+    }
 }
 
 async fn remote_tasks(args: &[String]) -> Result<(), String> {

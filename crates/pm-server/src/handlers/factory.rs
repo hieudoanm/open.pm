@@ -36,6 +36,12 @@ pub async fn claim(
         ));
     };
     let conn = connection(&state).await?;
+    let member = pm_store::members::get_member(&conn, member_id)?;
+    if !member.is_some_and(|member| member.workspace_id == workspace.0) {
+        return Err(pm_core::AppError::BadRequest(
+            "factory claims require a linked member profile in this workspace".into(),
+        ));
+    }
     let response = pm_store::factory::claim_next(&conn, &workspace.0, &id_or_key, member_id)?
         .ok_or_else(|| not_found("project"))?;
     if let Some(task) = &response.task {
@@ -48,6 +54,7 @@ pub async fn claim(
             &format!("Agent claimed “{}” in dev", task.title),
         )?;
         super::notify::auto_watch(&conn, &task.id, Some(member_id));
+        crate::automation_hooks::after_status_change(&conn, &workspace.0, task);
     }
     Ok(Json(response))
 }
@@ -55,13 +62,14 @@ pub async fn claim(
 pub async fn advance(
     State(state): State<Arc<AppState>>,
     axum::Extension(current): axum::Extension<CurrentUser>,
+    axum::Extension(workspace): axum::Extension<CurrentWorkspace>,
     Path(task_id): Path<String>,
     body: Option<Json<FactoryAdvanceRequest>>,
 ) -> Result<Json<FactoryAdvanceResponse>> {
     let request = body.map(|Json(value)| value).unwrap_or_default();
     let actor = current.0.member_id.as_deref();
     let conn = connection(&state).await?;
-    let response = pm_store::factory::advance(&conn, &task_id, &request, actor)?
+    let response = pm_store::factory::advance(&conn, &workspace.0, &task_id, &request, actor)?
         .ok_or_else(|| not_found("task"))?;
     pm_store::activity::record_activity(
         &conn,

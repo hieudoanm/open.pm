@@ -101,7 +101,7 @@ describe('workspace view components', () => {
       'text/openpm-task',
       task.id
     );
-    const column = screen.getByText('To do').closest('section');
+    const column = screen.getByText('Backlog').closest('section');
     expect(column).not.toBeNull();
     fireEvent.dragOver(column as HTMLElement, { dataTransfer });
     fireEvent.dragLeave(column as HTMLElement, { dataTransfer });
@@ -323,7 +323,7 @@ describe('workspace view components', () => {
     fireEvent.click(screen.getByRole('button', { name: /New work item/ }));
     expect(onNewTask).toHaveBeenCalled();
 
-    fireEvent.change(screen.getByDisplayValue('To do'), {
+    fireEvent.change(screen.getByDisplayValue('Backlog'), {
       target: { value: 'dev' },
     });
     expect(onUpdateTask).toHaveBeenCalledWith(task.id, {
@@ -353,7 +353,7 @@ describe('workspace view components', () => {
       target: { value: 'backlog' },
     });
     expect(screen.getByText('No matching work')).toBeTruthy();
-    fireEvent.change(screen.getByDisplayValue('To do'), {
+    fireEvent.change(screen.getByDisplayValue('Backlog'), {
       target: { value: 'all' },
     });
     fireEvent.change(screen.getByDisplayValue('All assignees'), {

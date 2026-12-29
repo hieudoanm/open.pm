@@ -54,9 +54,10 @@ async fn state() -> (tempfile::TempDir, Arc<AppState>) {
     (directory, state)
 }
 
-async fn json_request_with_token(
+async fn json_request_with_token_and_workspace(
     state: &Arc<AppState>,
     token: Option<&str>,
+    workspace: Option<&str>,
     method: &str,
     uri: &str,
     body: Option<Value>,
@@ -64,6 +65,9 @@ async fn json_request_with_token(
     let mut request = Request::builder().method(method).uri(uri);
     if let Some(token) = token {
         request = request.header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    if let Some(workspace) = workspace {
+        request = request.header(crate::auth::WORKSPACE_HEADER, workspace);
     }
     let body = if let Some(payload) = body {
         request = request.header(axum::http::header::CONTENT_TYPE, "application/json");
@@ -87,6 +91,16 @@ async fn json_request_with_token(
     (status, value)
 }
 
+async fn json_request_with_token(
+    state: &Arc<AppState>,
+    token: Option<&str>,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    json_request_with_token_and_workspace(state, token, None, method, uri, body).await
+}
+
 async fn json_request(
     state: &Arc<AppState>,
     method: &str,
@@ -94,6 +108,24 @@ async fn json_request(
     body: Option<Value>,
 ) -> (StatusCode, Value) {
     json_request_with_token(state, Some(ADMIN_TOKEN), method, uri, body).await
+}
+
+async fn json_request_with_workspace(
+    state: &Arc<AppState>,
+    workspace: &str,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    json_request_with_token_and_workspace(
+        state,
+        Some(ADMIN_TOKEN),
+        Some(workspace),
+        method,
+        uri,
+        body,
+    )
+    .await
 }
 
 async fn json_request_with_cookie(
@@ -3272,6 +3304,21 @@ async fn software_factory_board_claim_and_release_gate_are_agent_readable() {
             .any(|line| line.as_str().unwrap_or_default().contains("/claim"))
     );
 
+    let (status, direct_backlog_advance) = json_request(
+        &state,
+        "POST",
+        &format!("/api/factory/tasks/{}/advance", task_ids[0]),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        direct_backlog_advance["error"]
+            .as_str()
+            .expect("error")
+            .contains("claim endpoint")
+    );
+
     let (status, claim) =
         json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;
     assert_eq!(status, StatusCode::OK);
@@ -3348,6 +3395,60 @@ async fn software_factory_board_claim_and_release_gate_are_agent_readable() {
         json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(second_claim["task"]["id"], task_ids[0]);
+
+    let (status, other_workspace) = json_request(
+        &state,
+        "POST",
+        "/api/workspaces",
+        Some(json!({ "name": "Other Workspace", "slug": "other" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let other_workspace_id = other_workspace["id"].as_str().expect("workspace id");
+    let second_claimed_id = second_claim["task"]["id"].as_str().expect("second id");
+    let (status, _cross_tenant) = json_request_with_workspace(
+        &state,
+        other_workspace_id,
+        "POST",
+        &format!("/api/factory/tasks/{second_claimed_id}/advance"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    {
+        let conn = state.db.get().await.expect("connection");
+        pm_store::projects::create_project(
+            &conn,
+            other_workspace_id,
+            &pm_core::CreateProjectRequest {
+                key: "OTHER".into(),
+                name: "Other factory".into(),
+                description: "Cross-tenant guard".into(),
+                status: "active".into(),
+                lead_id: None,
+                color: "#111111".into(),
+                start_date: None,
+                due_date: None,
+            },
+        )
+        .expect("other project");
+    }
+    let (status, wrong_member_workspace) = json_request_with_workspace(
+        &state,
+        other_workspace_id,
+        "POST",
+        "/api/factory/projects/OTHER/claim",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        wrong_member_workspace["error"]
+            .as_str()
+            .expect("error")
+            .contains("in this workspace")
+    );
 
     let (status, empty_claim) =
         json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;

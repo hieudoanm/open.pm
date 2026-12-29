@@ -31,8 +31,8 @@ const FEATURES: Feature[] = [
     icon: PiSquaresFour,
   },
   {
-    title: 'Kanban execution',
-    body: 'Move work through backlog, planning, implementation and review with drag-and-drop ordering and accessible workflow controls.',
+    title: 'Agent software factory',
+    body: 'Move work through exactly four columns — backlog, dev, unit/e2e test and release — with an API for atomic agent claims.',
     icon: PiColumns,
   },
   {
@@ -126,7 +126,7 @@ const BoardCard: FC<{
   points: string;
   accent: string;
 }> = ({ title, project, points, accent }) => (
-  <div className="border-base-300 bg-base-100 rounded-xl border p-3 text-left shadow-none">
+  <div className="border-base-300 bg-base-100 min-w-0 rounded-xl border p-3 text-left shadow-none">
     <div className="flex items-center justify-between gap-3">
       <span className={`badge badge-sm border-0 text-white ${accent}`}>
         {project}
@@ -170,75 +170,74 @@ const ProductPreview: FC = () => (
             </span>
           ))}
         </aside>
-        <div className="bg-base-200/60 p-4">
+        <div className="bg-base-200/60 min-w-0 p-4">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-base-content/50 mb-1 text-xs font-semibold uppercase">
-                Product board
+                Software factory board
               </p>
               <h2 className="m-0 text-lg font-bold">Sprint 12 — Platform</h2>
             </div>
             <span className="btn btn-primary btn-sm">New item</span>
           </div>
-          <div className="overflow-x-auto pb-1">
-            <div className="grid gap-3 md:grid-cols-3">
-              <section className="bg-base-100/70 rounded-2xl p-3">
+          <div className="min-w-0 pb-1">
+            <div className="grid min-w-0 gap-3 md:grid-cols-2">
+              <section className="bg-base-100/70 min-w-0 rounded-2xl p-3">
                 <div className="mb-3 flex items-center justify-between">
-                  <h3 className="m-0 text-sm font-semibold">To do</h3>
-                  <span className="badge badge-neutral badge-sm">3</span>
-                </div>
-                <div className="space-y-3">
-                  <BoardCard
-                    title="Import workspace backup"
-                    project="CORE"
-                    points="5 pts"
-                    accent="bg-sky-500"
-                  />
-                  <BoardCard
-                    title="Refine roadmap milestones"
-                    project="PM"
-                    points="3 pts"
-                    accent="bg-emerald-500"
-                  />
-                </div>
-              </section>
-              <section className="bg-base-100/70 hidden rounded-2xl p-3 md:block">
-                <div className="mb-3 flex items-center justify-between">
-                  <h3 className="m-0 text-sm font-semibold">In progress</h3>
+                  <h3 className="m-0 text-sm font-semibold">Backlog</h3>
                   <span className="badge badge-neutral badge-sm">2</span>
                 </div>
                 <div className="space-y-3">
                   <BoardCard
-                    title="Keyboard-first triage workflow"
+                    title="Create agent-ready implementation brief"
+                    project="CORE"
+                    points="5 pts"
+                    accent="bg-sky-500"
+                  />
+                  <p className="text-base-content/40 m-0 text-xs">+1 more</p>
+                </div>
+              </section>
+              <section className="bg-base-100/70 min-w-0 rounded-2xl p-3">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="m-0 text-sm font-semibold">Dev</h3>
+                  <span className="badge badge-neutral badge-sm">2</span>
+                </div>
+                <div className="space-y-3">
+                  <BoardCard
+                    title="Implement atomic backlog claim"
                     project="APP"
                     points="8 pts"
                     accent="bg-blue-600"
                   />
-                  <BoardCard
-                    title="Project health rollup"
-                    project="API"
-                    points="5 pts"
-                    accent="bg-violet-500"
-                  />
+                  <p className="text-base-content/40 m-0 text-xs">+1 more</p>
                 </div>
               </section>
-              <section className="bg-base-100/70 hidden rounded-2xl p-3 md:block">
+              <section className="bg-base-100/70 min-w-0 rounded-2xl p-3">
                 <div className="mb-3 flex items-center justify-between">
-                  <h3 className="m-0 text-sm font-semibold">Review</h3>
+                  <h3 className="m-0 text-sm font-semibold">Test</h3>
                   <span className="badge badge-neutral badge-sm">2</span>
                 </div>
                 <div className="space-y-3">
                   <BoardCard
-                    title="Workload capacity indicators"
+                    title="Unit-test evidence workflow"
                     project="TEAM"
                     points="2 pts"
                     accent="bg-amber-500"
                   />
+                  <p className="text-base-content/40 m-0 text-xs">+1 more</p>
+                </div>
+              </section>
+              <section className="bg-base-100/70 min-w-0 rounded-2xl p-3">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="m-0 text-sm font-semibold">Release</h3>
+                  <span className="badge badge-neutral badge-sm">1</span>
+                </div>
+                <div className="space-y-3">
                   <BoardCard
-                    title="SQLite export hardening"
-                    project="CORE"
-                    points="3 pts"
-                    accent="bg-sky-500"
+                    title="Verified factory walkthrough"
+                    project="SF"
+                    points="2 pts"
+                    accent="bg-emerald-600"
                   />
                 </div>
               </section>

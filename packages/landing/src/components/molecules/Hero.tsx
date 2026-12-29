@@ -45,7 +45,7 @@ const Hero: FC<HeroProps> = ({
 }) => (
   <Reveal mode="animate" duration={0.55} y={24}>
     <section className="overflow-hidden pt-20 pb-16 md:pt-24">
-      <div className="mx-auto grid w-full max-w-6xl items-center gap-12 px-5 lg:grid-cols-[0.92fr_1.08fr]">
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-12 px-5 lg:grid-cols-[0.92fr_1.08fr]">
         <div className="min-w-0">
           <h1 className="text-base-content m-0 text-4xl leading-[1.05] font-bold tracking-tight text-balance md:text-6xl">
             {title}

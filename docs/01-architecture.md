@@ -131,8 +131,18 @@ Important properties:
 - foreign keys are enabled per connection
 - project deletion cascades to sprints, tasks, comments and label links
 - member deletion sets assignee/reporter/lead fields to null
-- completion time is maintained when tasks enter or leave done/cancelled states
+- completion time is maintained when tasks enter or leave the terminal release state
 - dates are stored as ISO `YYYY-MM-DD` strings; timestamps use RFC 3339 UTC
+
+## Agent software factory
+
+OpenPM's canonical work-item workflow is intentionally small enough for agents
+to operate reliably: `backlog` → `dev` → `test` → `release`. `test` means both
+unit-test and end-to-end-test verification. `pm-store` owns status canonicalization
+and legacy-status migration; `pm-server` exposes `/api/factory/…` endpoints for
+machine-readable boards, atomic claims and guarded advancement. The release gate
+requires explicit unit and end-to-end pass booleans and persists optional evidence
+as a task comment.
 
 ## Frontend architecture
 

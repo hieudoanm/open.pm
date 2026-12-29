@@ -164,7 +164,7 @@ describe('WorkspaceApp', () => {
     fireEvent.click(screen.getByRole('button', { name: /Projects/ }));
     expect(screen.getByText('Portfolio and product areas')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Board/ }));
-    expect(screen.getByText('Kanban board')).toBeTruthy();
+    expect(screen.getByText('Software factory board')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Table/ }));
     expect(screen.getByText('Operational table')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Roadmap/ }));
@@ -301,7 +301,7 @@ describe('WorkspaceApp', () => {
     expect(state.moveTask).toHaveBeenCalledWith(task.id, 'dev', 0);
 
     fireEvent.click(screen.getByRole('button', { name: /Table/ }));
-    fireEvent.change(screen.getByDisplayValue('To do'), {
+    fireEvent.change(screen.getByDisplayValue('Backlog'), {
       target: { value: 'dev' },
     });
     expect(state.updateTask).toHaveBeenCalledWith(task.id, {
@@ -412,7 +412,7 @@ describe('WorkspaceApp', () => {
     expect(screen.queryAllByLabelText('Move forward')).toHaveLength(0);
 
     fireEvent.click(screen.getByRole('button', { name: /Table/ }));
-    expect(screen.getByDisplayValue('To do')).toHaveProperty('disabled', true);
+    expect(screen.getByDisplayValue('Backlog')).toHaveProperty('disabled', true);
 
     fireEvent.click(screen.getByText('Overdue bug'));
     expect(await screen.findByText('Workflow')).toBeTruthy();

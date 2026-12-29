@@ -159,7 +159,7 @@ describe('WorkspaceApp shortcuts and command palette', () => {
   it('switches views with digit shortcuts', async () => {
     render(<WorkspaceApp user={user} onLogout={vi.fn()} />);
     fireEvent.keyDown(window, { key: '3' });
-    expect(await screen.findByText('Kanban board')).toBeTruthy();
+    expect(await screen.findByText('Software factory board')).toBeTruthy();
     fireEvent.keyDown(window, { key: '1' });
     expect(await screen.findByText('Delivery command center')).toBeTruthy();
   });

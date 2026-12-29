@@ -9,3 +9,11 @@
 ## Pages
 - [Home](https://hieudoanm.github.io/open.pm)
 - [Docs](https://hieudoanm.github.io/open.pm/docs/)
+
+## Agent software factory
+- Canonical columns: backlog → dev → test (unit tests and end-to-end tests) → release
+- API contract: GET /api/factory/projects/{project_id_or_key}
+- Claim work: POST /api/factory/projects/{project_id_or_key}/claim
+- Advance one column: POST /api/factory/tasks/{task_id}/advance
+- Release gate: unit_tests_passed=true and e2e_tests_passed=true with evidence
+- CLI: pm factory board|claim PROJECT; pm factory advance TASK --unit-tests-passed --e2e-tests-passed --evidence TEXT

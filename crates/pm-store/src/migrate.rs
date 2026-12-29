@@ -358,13 +358,13 @@ fn add_column_if_missing(
 fn migrate_factory_statuses(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "UPDATE tasks SET status = 'backlog'
-         WHERE lower(status) IN ('todo', 'to_do', 'to do', 'triaged');
+         WHERE lower(status) IN ('backlog', 'todo', 'to_do', 'to do', 'to-do', 'triaged');
          UPDATE tasks SET status = 'dev'
-         WHERE lower(status) IN ('in_progress', 'in progress', 'doing', 'development', 'implementing');
+         WHERE lower(status) IN ('dev', 'in_progress', 'in progress', 'in-progress', 'doing', 'development', 'implementing');
          UPDATE tasks SET status = 'test'
-         WHERE lower(status) IN ('in_review', 'in review', 'review', 'testing', 'qa', 'verifying');
+         WHERE lower(status) IN ('test', 'in_review', 'in review', 'in-review', 'review', 'testing', 'qa', 'verifying');
          UPDATE tasks SET status = 'release'
-         WHERE lower(status) IN ('done', 'complete', 'completed', 'closed', 'released', 'cancelled', 'canceled');
+         WHERE lower(status) IN ('release', 'done', 'complete', 'completed', 'closed', 'released', 'cancelled', 'canceled');
          UPDATE tasks SET status = 'backlog'
          WHERE status NOT IN ('backlog', 'dev', 'test', 'release');",
     )

@@ -212,7 +212,7 @@ Optional query parameters:
 Example:
 
 ```bash
-curl 'http://localhost:8080/api/tasks?status=in_progress&search=api'
+curl 'http://localhost:8080/api/tasks?status=dev&search=api'
 ```
 
 ### `POST /api/tasks`
@@ -222,7 +222,7 @@ curl 'http://localhost:8080/api/tasks?status=in_progress&search=api'
   "project_id": "project-uuid",
   "title": "Implement board movement",
   "description": "Drag cards and preserve ordering.",
-  "status": "todo",
+  "status": "backlog",
   "priority": "high",
   "kind": "story",
   "sprint_id": null,
@@ -239,7 +239,7 @@ curl 'http://localhost:8080/api/tasks?status=in_progress&search=api'
 Statuses used by the UI:
 
 ```text
-backlog, todo, in_progress, in_review, done, cancelled
+backlog, dev, test, release
 ```
 
 Priorities:
@@ -263,13 +263,52 @@ convention: omit the field to leave it unchanged or send `null` to clear it.
 
 ```json
 {
-  "status": "in_review",
+  "status": "test",
   "position": 0
 }
 ```
 
 This endpoint is optimized for board movement and records a `task.moved`
-activity event.
+activity event. Legacy statuses are normalized onto the canonical factory
+columns: `todo` → `backlog`, `in_progress` → `dev`, `in_review` → `test`, and
+`done`/`cancelled` → `release`.
+
+## Agent software factory
+
+The factory API is the machine-facing operating contract for coding agents.
+Project path parameters accept either the project id or its key (for example
+`PLAT`). Agent tokens should belong to users linked to member profiles because
+claiming assigns the work to that member.
+
+### `GET /api/factory/projects/{id_or_key}`
+
+Returns the project, four ordered columns (`backlog`, `dev`, `test`, `release`),
+the tasks in each column, allowed transitions and explicit agent instructions.
+The test column contract is both unit tests and end-to-end tests.
+
+### `POST /api/factory/projects/{id_or_key}/claim`
+
+Atomically claims the highest-priority claimable backlog item, assigns it to
+the authenticated member and moves it to `dev`. The conditional update prevents
+two agents from claiming the same item. A response with `"task": null` means no
+claimable backlog work remains.
+
+### `POST /api/factory/tasks/{id}/advance`
+
+Moves `dev` → `test` or `test` → `release`; use the claim endpoint for
+`backlog` → `dev`. Use `{}` for `dev` → `test`. For `test` → `release`, both
+quality gates must be explicit:
+
+```json
+{
+  "unit_tests_passed": true,
+  "e2e_tests_passed": true,
+  "evidence": "cargo test --workspace: pass; playwright e2e: pass"
+}
+```
+
+Evidence is stored as a task comment. If verification fails, move the item back
+to `dev` with `POST /api/tasks/{id}/move` and explain the failure in a comment.
 
 ### `DELETE /api/tasks/{id}`
 
@@ -460,7 +499,7 @@ timeline. Members and admins can manage them.
 
 ```text
 GET    /api/views
-POST   /api/views            { "name", "view": "table", "filters": { "status": "todo" } }
+POST   /api/views            { "name", "view": "table", "filters": { "status": "backlog" } }
 PATCH  /api/views/{id}
 DELETE /api/views/{id}
 ```
@@ -623,7 +662,7 @@ Applies one mutation to many tasks at once:
 ```json
 {
   "ids": ["task-1", "task-2"],
-  "status": "in_progress",
+  "status": "dev",
   "assignee_id": "member-1",
   "sprint_id": null
 }
@@ -660,14 +699,15 @@ settings:
 ```json
 {
   "require_assignee_to_start": true,
-  "block_done_with_open_blockers": true
+  "block_release_with_open_blockers": true
 }
 ```
 
-`require_assignee_to_start` rejects moves into `in_progress` without an
-assignee; `block_done_with_open_blockers` rejects moves into `done` while any
-blocking dependency is unfinished. Violations return `400` with an explanatory
-message.
+`require_assignee_to_start` rejects moves into `dev` without an assignee;
+`block_release_with_open_blockers` rejects moves into `release` while any
+blocking dependency is unfinished. The legacy key
+`block_done_with_open_blockers` remains a read-compatible alias. Violations
+return `400` with an explanatory message.
 
 ## Cursor pagination
 

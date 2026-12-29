@@ -102,7 +102,7 @@
      },
      "workflow_rules": {
       "type": "object",
-      "description": "require_assignee_to_start, block_done_with_open_blockers"
+      "description": "require_assignee_to_start, block_release_with_open_blockers (legacy read alias: block_done_with_open_blockers)"
      }
     }
    },
@@ -122,11 +122,9 @@
       "type": "string",
       "enum": [
        "backlog",
-       "todo",
-       "in_progress",
-       "in_review",
-       "done",
-       "cancelled"
+       "dev",
+       "test",
+       "release"
       ]
      },
      "priority": {
@@ -226,6 +224,162 @@
        "string",
        "null"
       ]
+     }
+    }
+   },
+   "FactoryColumn": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "enum": [
+       "backlog",
+       "dev",
+       "test",
+       "release"
+      ]
+     },
+     "label": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "agent_action": {
+      "type": "string"
+     },
+     "position": {
+      "type": "integer"
+     },
+     "task_count": {
+      "type": "integer"
+     },
+     "tasks": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Task"
+      }
+     }
+    }
+   },
+   "FactoryBoard": {
+    "type": "object",
+    "description": "Machine-readable software factory board. The test column means both unit tests and end-to-end tests.",
+    "properties": {
+     "project": {
+      "$ref": "#/components/schemas/Project"
+     },
+     "columns": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/FactoryColumn"
+      }
+     },
+     "transitions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/FactoryTransition"
+      }
+     },
+     "agent_instructions": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "FactoryClaimResponse": {
+    "type": "object",
+    "properties": {
+     "task": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Task"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Claimed task, or null when no claimable backlog item exists"
+     },
+     "message": {
+      "type": "string"
+     }
+    }
+   },
+   "FactoryAdvanceRequest": {
+    "type": "object",
+    "properties": {
+     "unit_tests_passed": {
+      "type": "boolean",
+      "default": false
+     },
+     "e2e_tests_passed": {
+      "type": "boolean",
+      "default": false
+     },
+     "evidence": {
+      "type": "string",
+      "description": "Test output, links or summary stored as a task comment"
+     }
+    }
+   },
+   "FactoryAdvanceResponse": {
+    "type": "object",
+    "properties": {
+     "task": {
+      "$ref": "#/components/schemas/Task"
+     },
+     "from": {
+      "type": "string",
+      "enum": [
+       "backlog",
+       "dev",
+       "test",
+       "release"
+      ]
+     },
+     "to": {
+      "type": "string",
+      "enum": [
+       "backlog",
+       "dev",
+       "test",
+       "release"
+      ]
+     }
+    }
+   },
+   "FactoryTransition": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string",
+      "enum": [
+       "backlog",
+       "dev",
+       "test",
+       "release"
+      ]
+     },
+     "to": {
+      "type": "string",
+      "enum": [
+       "backlog",
+       "dev",
+       "test",
+       "release"
+      ]
+     },
+     "action": {
+      "type": "string"
+     },
+     "requirements": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
      }
     }
    }
@@ -754,6 +908,142 @@
       "description": "Insufficient permissions"
      }
     }
+   }
+  },
+  "/api/factory/projects/{id}": {
+   "get": {
+    "summary": "Read an agent-operable software factory board by project id or key",
+    "tags": [
+     "factory"
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FactoryBoard"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication required"
+     },
+     "403": {
+      "description": "Insufficient permissions"
+     },
+     "404": {
+      "description": "Project or task not found"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Project id or key"
+     }
+    ]
+   }
+  },
+  "/api/factory/projects/{id}/claim": {
+   "post": {
+    "summary": "Atomically claim the highest-priority claimable backlog item into dev",
+    "tags": [
+     "factory"
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FactoryClaimResponse"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validation or workflow-rule failure"
+     },
+     "401": {
+      "description": "Authentication required"
+     },
+     "403": {
+      "description": "Insufficient permissions"
+     },
+     "404": {
+      "description": "Project or task not found"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Project id or key"
+     }
+    ]
+   }
+  },
+  "/api/factory/tasks/{id}/advance": {
+   "post": {
+    "summary": "Advance a dev or test task one factory column; release requires unit and e2e pass booleans",
+    "tags": [
+     "factory"
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FactoryAdvanceRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FactoryAdvanceResponse"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validation or workflow-rule failure"
+     },
+     "401": {
+      "description": "Authentication required"
+     },
+     "403": {
+      "description": "Insufficient permissions"
+     },
+     "404": {
+      "description": "Project or task not found"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Task id"
+     }
+    ]
    }
   },
   "/api/gallery": {

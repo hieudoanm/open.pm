@@ -67,6 +67,17 @@ same-origin in production; override it with `NEXT_PUBLIC_PM_API_URL`.
 - Do not commit secrets, SQLite databases, `target/`, `node_modules/` or build
   output.
 
+## Software-factory workflow
+
+Canonical task columns are exactly `backlog`, `dev`, `test` and `release`.
+`test` covers both unit tests and end-to-end tests. Coding agents should use
+`GET /api/factory/projects/{id_or_key}` to inspect the machine-readable board,
+`POST /api/factory/projects/{id_or_key}/claim` to claim work into `dev`, and
+`POST /api/factory/tasks/{id}/advance` to move one column forward. Advancing
+from `test` to `release` requires `unit_tests_passed=true`,
+`e2e_tests_passed=true`; evidence should be included. Legacy statuses are
+aliases only; do not introduce additional columns.
+
 ## Validation
 
 `make verify` is the full local gate. At minimum after backend changes run

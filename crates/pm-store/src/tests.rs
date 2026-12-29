@@ -2056,8 +2056,11 @@ fn factory_status_migration_converts_legacy_and_unknown_states() {
     let (_member, _project, task) = fixture_task(&conn);
     for (legacy, canonical) in [
         ("todo", "backlog"),
+        ("to-do", "backlog"),
         ("in_progress", "dev"),
+        ("in-progress", "dev"),
         ("in_review", "test"),
+        ("in-review", "test"),
         ("done", "release"),
         ("cancelled", "release"),
         ("custom-state", "backlog"),
@@ -2077,6 +2080,21 @@ fn factory_status_migration_converts_legacy_and_unknown_states() {
             .expect("read migrated status");
         assert_eq!(status, canonical, "legacy status {legacy}");
     }
+
+    conn.execute(
+        "UPDATE tasks SET status = 'mystery', completed_at = '2026-01-01T00:00:00Z' WHERE id = ?1",
+        rusqlite::params![task.id],
+    )
+    .expect("write unknown completed status");
+    migrate_db(&conn).expect("remigrate unknown");
+    let row: (String, Option<String>) = conn
+        .query_row(
+            "SELECT status, completed_at FROM tasks WHERE id = ?1",
+            rusqlite::params![task.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("read normalized completion");
+    assert_eq!(row, ("backlog".into(), Some("2026-01-01T00:00:00Z".into())));
 }
 
 #[test]

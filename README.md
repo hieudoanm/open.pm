@@ -39,7 +39,7 @@ It is designed as a small durable system rather than a large SaaS imitation:
 
 - Work-item CRUD with status, priority, type, estimate, dates, sprint, assignee,
   reporter and labels
-- Statuses: backlog, to do, in progress, in review, done and cancelled
+- Software-factory statuses: backlog, dev, test (unit and end-to-end) and release
 - Drag-and-drop kanban board plus accessible forward/backward controls
 - Dense operational table with search and inline editing
 - Detailed side panel with metadata, description, workflow controls and comments
@@ -118,12 +118,42 @@ It is designed as a small durable system rather than a large SaaS imitation:
 
 - Due-date escalation: overdue and due-soon tasks notify assignees and watchers
 - Per-project workflow rules: require an assignee to start work, block
-  completion while open blockers remain
+  release while open blockers remain
 - Project health reports with points trends and CSV export
 - Workload heatmap forecasting committed estimate load over the next eight weeks
 - Customizable dashboard layouts saved per user and workspace
 - Bulk task operations and cursor pagination for large workspaces
 - Machine-readable OpenAPI description at `/api/openapi.json`
+- Agent software-factory API: machine-readable project boards, atomic backlog
+  claims and guarded dev → test → release advancement
+
+## Agent software factory
+
+OpenPM can operate as the coordination layer for coding agents. Every project
+uses four canonical columns:
+
+1. **Backlog** — specced work waiting for an agent
+2. **Dev** — implementation in progress
+3. **Test** — unit tests and end-to-end tests are run and evidence is recorded
+4. **Release** — verified terminal state
+
+Agents authenticate with a personal API token whose user is linked to a member
+profile. The machine-readable contract is available at
+`GET /api/factory/projects/{project_id_or_key}` and includes columns,
+transitions, instructions and current tasks. The CLI exposes the same workflow:
+
+```bash
+export PM_API_TOKEN=opm_...
+pm factory board PLAT
+pm factory claim PLAT
+pm factory advance <task-id>
+pm factory advance <task-id> --unit-tests-passed --e2e-tests-passed --evidence "cargo test: pass; playwright e2e: pass"
+```
+
+Moving from test to release through the factory API requires both test booleans;
+evidence is stored as a task comment. Legacy statuses (`todo`, `in_progress`,
+`in_review`, `done`, `cancelled`) are accepted as aliases and migrated into the
+four canonical columns.
 
 ## Quick start
 
@@ -204,8 +234,11 @@ pm import backup.json # restore an export into an empty workspace
 pm import-tasks --format csv --project OSS tasks.csv   # import CSV tasks
 pm import-tasks --format github --project OSS issues.json
 pm import-tasks --format jira --project OSS jira.json
-pm tasks list [--status todo] [--project ID]  # remote mode, needs PM_API_TOKEN
-pm tasks move <id> done                       # move a task remotely
+pm tasks list [--status backlog] [--project ID]  # remote mode, needs PM_API_TOKEN
+pm tasks move <id> release                    # move a task remotely
+pm factory board PLAT                         # agent-readable factory board
+pm factory claim PLAT                         # atomically claim backlog work into dev
+pm factory advance <id> --unit-tests-passed --e2e-tests-passed --evidence "passing"
 pm --help             # all commands and environment variables
 ```
 
@@ -337,6 +370,11 @@ GET    /api/tasks/{id}
 PATCH  /api/tasks/{id}
 DELETE /api/tasks/{id}
 POST   /api/tasks/{id}/move
+
+GET    /api/factory/projects/{id_or_key}
+POST   /api/factory/projects/{id_or_key}/claim
+POST   /api/factory/tasks/{id}/advance
+
 GET    /api/tasks/{id}/comments
 POST   /api/tasks/{id}/comments
 PATCH  /api/comments/{id}

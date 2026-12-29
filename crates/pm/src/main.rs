@@ -27,7 +27,7 @@ Usage:
   pm factory claim <project-id-or-key>
                         Claim the next backlog item into dev (remote mode)
   pm factory advance <task-id> [--unit-tests-passed] [--e2e-tests-passed] [--evidence TEXT]
-                        Advance a task one factory column (remote mode)
+                        Advance a dev/test task one factory column (remote mode)
   pm --help             Show this message
   pm --version          Show the version
 
@@ -265,8 +265,7 @@ async fn remote_factory(args: &[String]) -> Result<(), String> {
             );
             for column in board["columns"].as_array().cloned().unwrap_or_default() {
                 println!(
-                    "
-{} ({})",
+                    "\n{} ({})",
                     column["label"].as_str().unwrap_or_default(),
                     column["task_count"].as_i64().unwrap_or_default()
                 );
@@ -279,8 +278,7 @@ async fn remote_factory(args: &[String]) -> Result<(), String> {
                     );
                 }
             }
-            println!("
-Agent instructions:");
+            println!("\nAgent instructions:");
             for instruction in board["agent_instructions"].as_array().cloned().unwrap_or_default() {
                 println!("- {}", instruction.as_str().unwrap_or_default());
             }

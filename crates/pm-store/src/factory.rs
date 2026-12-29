@@ -125,19 +125,29 @@ pub fn board(
     let Some(project) = project_in_workspace(conn, workspace_id, id_or_key)? else {
         return Ok(None);
     };
-    let mut all_tasks = tasks::list_tasks(
-        conn,
-        workspace_id,
-        &pm_core::TaskListQuery {
-            project_id: Some(project.id.clone()),
-            status: None,
-            assignee_id: None,
-            sprint_id: None,
-            search: None,
-            limit: Some(500),
-            cursor: None,
-        },
-    )?;
+    let mut all_tasks = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = tasks::list_tasks(
+            conn,
+            workspace_id,
+            &pm_core::TaskListQuery {
+                project_id: Some(project.id.clone()),
+                status: None,
+                assignee_id: None,
+                sprint_id: None,
+                search: None,
+                limit: Some(500),
+                cursor,
+            },
+        )?;
+        let page_len = page.len();
+        cursor = page.last().map(|task| task.id.clone());
+        all_tasks.extend(page);
+        if page_len < 500 {
+            break;
+        }
+    }
     sort_tasks(&mut all_tasks);
     let mut columns = Vec::new();
     for (position, (id, label, description, agent_action)) in COLUMN_DEFS.iter().enumerate() {
@@ -226,7 +236,9 @@ pub fn claim_next(
 
 fn next_status(status: &str) -> Result<&'static str> {
     match status {
-        "backlog" => Ok("dev"),
+        "backlog" => Err(AppError::BadRequest(
+            "use the factory claim endpoint to move backlog work into dev".into(),
+        )),
         "dev" => Ok("test"),
         "test" => Ok("release"),
         "release" => Err(AppError::Conflict(
@@ -243,6 +255,7 @@ fn next_status(status: &str) -> Result<&'static str> {
 /// tests passed, with optional evidence persisted as a task comment.
 pub fn advance(
     conn: &Connection,
+    workspace_id: &str,
     task_id: &str,
     request: &FactoryAdvanceRequest,
     actor_member_id: Option<&str>,
@@ -250,6 +263,12 @@ pub fn advance(
     let Some(task) = tasks::get_task(conn, task_id)? else {
         return Ok(None);
     };
+    let Some(project) = projects::get_project(conn, &task.project_id)? else {
+        return Ok(None);
+    };
+    if project.workspace_id != workspace_id {
+        return Ok(None);
+    }
     let from = task.status.clone();
     let to = next_status(&from)?;
     if from == "test" && (!request.unit_tests_passed || !request.e2e_tests_passed) {

@@ -29,7 +29,7 @@ describe('shared UI primitives', () => {
         <PriorityBadge priority="urgent" />
       </>
     );
-    expect(screen.getByText('In progress')).toBeTruthy();
+    expect(screen.getByText('Dev')).toBeTruthy();
     expect(screen.getByText('Urgent')).toBeTruthy();
   });
 

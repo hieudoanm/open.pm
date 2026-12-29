@@ -71,8 +71,7 @@ fn create_requests_apply_documented_defaults() {
     assert_eq!(task.estimate, 0.0);
     assert!(task.labels.is_empty());
 
-    let movement: MoveTaskRequest =
-        serde_json::from_value(json!({ "status": "in_progress" })).unwrap();
+    let movement: MoveTaskRequest = serde_json::from_value(json!({ "status": "dev" })).unwrap();
     assert_eq!(movement.position, 0);
 
     let comment: CreateCommentRequest =
@@ -127,7 +126,7 @@ fn update_and_query_requests_deserialize_optional_fields() {
 
     let task_query: TaskListQuery = serde_json::from_value(json!({
         "project_id": "p1",
-        "status": "todo",
+        "status": "backlog",
         "assignee_id": "m1",
         "sprint_id": "s1",
         "search": "api"
@@ -203,7 +202,7 @@ fn domain_serde_defaults_cover_recurrence_and_schema_version() {
         "parent_id": null,
         "title": "Task",
         "description": "",
-        "status": "todo",
+        "status": "backlog",
         "priority": "medium",
         "kind": "task",
         "assignee_id": null,
@@ -267,10 +266,10 @@ fn workspace_search_bulk_and_layout_requests_deserialize() {
     assert_eq!(full_search.limit, Some(10));
 
     let bulk: BulkTaskUpdateRequest =
-        serde_json::from_value(json!({ "ids": ["t1"], "status": "done", "assignee_id": null }))
+        serde_json::from_value(json!({ "ids": ["t1"], "status": "release", "assignee_id": null }))
             .unwrap();
     assert_eq!(bulk.ids, vec!["t1".to_string()]);
-    assert_eq!(bulk.status.as_deref(), Some("done"));
+    assert_eq!(bulk.status.as_deref(), Some("release"));
     assert!(bulk.priority.is_none());
     assert!(bulk.sprint_id.is_none());
     let bulk_clear: BulkTaskUpdateRequest =

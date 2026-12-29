@@ -13,11 +13,7 @@ pub const FACTORY_STATUSES: [&str; 4] = ["backlog", "dev", "test", "release"];
 /// common imported aliases are accepted so existing exports and integrations
 /// converge onto the four factory columns instead of failing outright.
 pub fn normalize_status(value: &str) -> Result<String> {
-    let normalized = value
-        .trim()
-        .to_lowercase()
-        .replace(' ', "_")
-        .replace('-', "_");
+    let normalized = value.trim().to_lowercase().replace([' ', '-'], "_");
     match normalized.as_str() {
         "backlog" | "todo" | "to_do" | "triaged" => Ok("backlog".into()),
         "dev" | "development" | "in_progress" | "doing" | "implementing" => Ok("dev".into()),

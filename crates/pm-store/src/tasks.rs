@@ -250,6 +250,17 @@ pub fn list_tasks(
     Ok(tasks)
 }
 
+pub(crate) fn has_active_factory_lease(conn: &Connection, task_id: &str) -> Result<bool> {
+    let leased: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM factory_runs WHERE task_id = ?1 AND status = 'active'",
+            params![task_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| internal("check active factory lease", error))?;
+    Ok(leased > 0)
+}
+
 /// Validates project workflow rules against an incoming status transition.
 /// Rules are opt-in per project: `require_assignee_to_start` blocks moving
 /// unassigned work into dev, and `block_release_with_open_blockers` prevents
@@ -260,9 +271,15 @@ fn enforce_workflow_rules(
     task: &Task,
     new_status: &str,
     old_status: &str,
+    enforce_factory_lease: bool,
 ) -> Result<()> {
     if new_status == old_status {
         return Ok(());
+    }
+    if enforce_factory_lease && has_active_factory_lease(conn, &task.id)? {
+        return Err(pm_core::AppError::Conflict(
+            "task is under an active factory lease; use factory advance, fail or requeue".into(),
+        ));
     }
     let rules_raw: Option<String> = conn
         .query_row(
@@ -320,6 +337,16 @@ pub fn update_task(
         return Ok(None);
     };
     let original_status = task.status.clone();
+    if request
+        .project_id
+        .as_ref()
+        .is_some_and(|project_id| *project_id != task.project_id)
+        && has_active_factory_lease(conn, &task.id)?
+    {
+        return Err(pm_core::AppError::Conflict(
+            "task is under an active factory lease; finish or requeue the run before moving projects".into(),
+        ));
+    }
     if let Some(value) = &request.project_id {
         task.project_id = value.clone();
     }
@@ -374,7 +401,7 @@ pub fn update_task(
         task.cover_color = value.clone();
     }
     // Validate the transition against the pre-update snapshot captured before mutation.
-    enforce_workflow_rules(conn, &task, &task.status, &original_status)?;
+    enforce_workflow_rules(conn, &task, &task.status, &original_status, true)?;
     task.completed_at = completion_timestamp(&task.status, task.completed_at);
     task.updated_at = now();
     conn.execute(
@@ -412,11 +439,27 @@ pub fn update_task(
 }
 
 pub fn move_task(conn: &Connection, id: &str, status: &str, position: i64) -> Result<Option<Task>> {
+    move_task_with_lease_control(conn, id, status, position, true)
+}
+
+pub(crate) fn move_task_with_lease_control(
+    conn: &Connection,
+    id: &str,
+    status: &str,
+    position: i64,
+    enforce_factory_lease: bool,
+) -> Result<Option<Task>> {
     let Some(mut task) = get_task(conn, id)? else {
         return Ok(None);
     };
     let status = normalize_status(status)?;
-    enforce_workflow_rules(conn, &task, &status, &task.status.clone())?;
+    enforce_workflow_rules(
+        conn,
+        &task,
+        &status,
+        &task.status.clone(),
+        enforce_factory_lease,
+    )?;
     task.status = status.clone();
     task.position = position.max(0);
     task.completed_at = completion_timestamp(&status, task.completed_at);

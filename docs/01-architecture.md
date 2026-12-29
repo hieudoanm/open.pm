@@ -138,11 +138,22 @@ Important properties:
 
 OpenPM's canonical work-item workflow is intentionally small enough for agents
 to operate reliably: `backlog` → `dev` → `test` → `release`. `test` means both
-unit-test and end-to-end-test verification. `pm-store` owns status canonicalization
-and legacy-status migration; `pm-server` exposes `/api/factory/…` endpoints for
-machine-readable boards, atomic claims and guarded advancement. The release gate
-requires explicit unit and end-to-end pass booleans and persists optional evidence
-as a task comment.
+unit-test and end-to-end-test verification. `pm-store` owns status
+canonicalization, legacy-status migration, factory leases, recovery, evidence
+and metrics; `pm-server` exposes `/api/factory/…` endpoints for machine-readable
+boards, task briefs, atomic claims, heartbeats, guarded advancement, explicit
+failure, operator requeueing and audit events.
+
+Claims create `factory_runs` with hashed one-time claim tokens and timed leases.
+Heartbeat/advance/fail operations prove possession of the active token. Recovery
+is lazy rather than daemon-based: board reads, claims and task operations scan the
+project for expired leases, finish those runs as `expired`, return work to
+backlog and escalate to needs-human after the project attempt cap. Dependencies
+and per-column WIP limits constrain autonomous flow. Release writes structured
+verification rows containing pass booleans, evidence, commit SHA and the actual
+unit/e2e commands, while `factory_events` preserves the operational audit trail.
+Project policy is stored in `workflow_rules.factory` and controls lease length,
+attempts, WIP limits, evidence and independent release approval.
 
 ## Frontend architecture
 

@@ -205,8 +205,36 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route("/api/gallery", get(handlers::attachments::gallery))
         .route("/api/factory/projects/{id}", get(handlers::factory::board))
         .route(
+            "/api/factory/projects/{id}/board",
+            get(handlers::factory::board),
+        )
+        .route(
             "/api/factory/projects/{id}/claim",
             post(handlers::factory::claim),
+        )
+        .route(
+            "/api/factory/projects/{id}/metrics",
+            get(handlers::factory::metrics),
+        )
+        .route(
+            "/api/factory/tasks/{id}/brief",
+            get(handlers::factory::brief),
+        )
+        .route(
+            "/api/factory/tasks/{id}/events",
+            get(handlers::factory::events),
+        )
+        .route(
+            "/api/factory/tasks/{id}/heartbeat",
+            post(handlers::factory::heartbeat),
+        )
+        .route(
+            "/api/factory/tasks/{id}/fail",
+            post(handlers::factory::fail),
+        )
+        .route(
+            "/api/factory/tasks/{id}/requeue",
+            post(handlers::factory::requeue),
         )
         .route(
             "/api/factory/tasks/{id}/advance",

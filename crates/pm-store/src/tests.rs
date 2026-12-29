@@ -162,6 +162,22 @@ fn migrations_create_core_tables_and_are_idempotent() {
         )
         .expect("count tables");
     assert_eq!(count, 10);
+    let factory_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('factory_runs', 'factory_events', 'factory_verifications', 'factory_task_controls')",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count factory tables");
+    assert_eq!(factory_count, 4);
+    let active_index: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_factory_runs_one_active'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count active-run index");
+    assert_eq!(active_index, 1);
 }
 
 #[test]

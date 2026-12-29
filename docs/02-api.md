@@ -278,37 +278,179 @@ columns: `todo` → `backlog`, `in_progress` → `dev`, `in_review` → `test`, 
 The factory API is the machine-facing operating contract for coding agents.
 Project path parameters accept either the project id or its key (for example
 `PLAT`). Agent tokens should belong to users linked to member profiles because
-claiming assigns the work to that member.
+claiming assigns work to that member.
 
-### `GET /api/factory/projects/{id_or_key}`
+The operating model is a closed loop:
+
+1. read the board and project policy
+2. atomically claim ready backlog work
+3. read the task brief before implementing
+4. heartbeat while the lease is active
+5. submit implementation to test
+6. run both unit and end-to-end verification
+7. release with structured evidence, or fail the attempt with an actionable reason
+8. recover expired/failed work explicitly rather than letting it disappear
+
+### `GET /api/factory/projects/{id_or_key}/board`
 
 Returns the project, four ordered columns (`backlog`, `dev`, `test`, `release`),
-the tasks in each column, allowed transitions and explicit agent instructions.
-The test column contract is both unit tests and end-to-end tests.
+tasks, per-task factory state, transitions, agent instructions, project policy
+and WIP capacity. Task states expose `claimable`, `blocked`, `open_blocker_ids`,
+`needs_human`, `attempt_count`, `attempts_remaining` and the active run/lease.
+`GET /api/factory/projects/{id_or_key}` remains a compatibility alias.
 
-### `POST /api/factory/projects/{id_or_key}/claim`
+### `GET /api/factory/projects/{id_or_key}/metrics`
 
-Atomically claims the highest-priority claimable backlog item, assigns it to
-the authenticated member and moves it to `dev`. The conditional update prevents
-two agents from claiming the same item. A response with `"task": null` means no
-claimable backlog work remains.
+Returns the operating scorecard: column counts, active/finished runs, expired
+and requeued leases, needs-human count, blocked backlog count, release cadence,
+mean/median lead time, run success rate, first-pass yield, verification pass
+rate and WIP-limit state.
 
-### `POST /api/factory/tasks/{id}/advance`
+### Project factory policy
 
-Moves `dev` → `test` or `test` → `release`; use the claim endpoint for
-`backlog` → `dev`. Use `{}` for `dev` → `test`. For `test` → `release`, both
-quality gates must be explicit:
+Factory policy lives in `project.workflow_rules.factory` and is returned by the
+board and brief endpoints. Configure it through the normal project update API:
 
 ```json
 {
-  "unit_tests_passed": true,
-  "e2e_tests_passed": true,
-  "evidence": "cargo test --workspace: pass; playwright e2e: pass"
+  "workflow_rules": {
+    "factory": {
+      "lease_seconds": 1800,
+      "max_attempts": 3,
+      "dev_wip_limit": 4,
+      "test_wip_limit": 2,
+      "require_release_approval": false,
+      "require_evidence": true,
+      "unit_test_command": "cargo test --workspace",
+      "e2e_test_command": "pnpm test:e2e"
+    }
+  }
 }
 ```
 
-Evidence is stored as a task comment. If verification fails, move the item back
-to `dev` with `POST /api/tasks/{id}/move` and explain the failure in a comment.
+Defaults are safe for unattended operation: 30-minute leases, three attempts,
+and evidence required. Lease seconds are clamped to 60–14400; attempts are
+clamped to 1–20. Omit WIP limits for unlimited flow.
+
+### `POST /api/factory/projects/{id_or_key}/claim`
+
+Atomically claims the highest-priority ready backlog item, assigns it to the
+authenticated member and moves it to `dev`. Ready means unblocked, not marked
+needs-human, without an active run, and either unassigned or already assigned
+to the claiming member. The conditional update prevents two agents from
+claiming the same item. A response with `"task": null` means no claimable work
+or a full dev WIP limit; inspect `message`.
+
+A successful response includes one-time lease credentials:
+
+```json
+{
+  "task": { "id": "task-uuid", "status": "dev" },
+  "message": "claimed “Implement API” in dev",
+  "claim_token": "fc_…",
+  "run": {
+    "id": "run-uuid",
+    "status": "active",
+    "phase": "dev",
+    "attempt": 1,
+    "lease_expires_at": "2026-01-05T10:30:00Z"
+  }
+}
+```
+
+Store `claim_token` for the duration of the run. OpenPM stores only a hash.
+The token is required for heartbeat, failure and normal advancement. While the
+run is active, ordinary task move/update APIs cannot change its column; agents
+must use factory advancement or failure, and operators can use factory requeue.
+
+### `GET /api/factory/tasks/{id}/brief`
+
+Returns the implementation contract for one task: task and project details,
+factory policy, current state/lease, blockers and blocked downstream tasks,
+comments, checklists, verification history, recent factory events and explicit
+agent instructions. Agents should read this before implementing.
+
+### `POST /api/factory/tasks/{id}/heartbeat`
+
+Renews the active lease and records a phase/progress event:
+
+```json
+{
+  "claim_token": "fc_…",
+  "phase": "implementing-api",
+  "note": "routes complete; writing tests"
+}
+```
+
+A stale or foreign token returns `409`. An expired lease is recovered lazily:
+the run is marked `expired`, the task returns to backlog, and the attempt count
+is increased. After `max_attempts`, the task is marked needs-human.
+
+### `POST /api/factory/tasks/{id}/advance`
+
+Moves an active leased task `dev` → `test` or `test` → `release`; use the claim
+endpoint for `backlog` → `dev`. Use this for `dev` → `test`:
+
+```json
+{
+  "claim_token": "fc_…"
+}
+```
+
+For `test` → `release`, both quality gates must be explicit and evidence is
+required unless disabled by policy:
+
+```json
+{
+  "claim_token": "fc_…",
+  "unit_tests_passed": true,
+  "e2e_tests_passed": true,
+  "evidence": "cargo test --workspace: pass; playwright e2e: pass",
+  "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+  "unit_test_command": "cargo test --workspace",
+  "e2e_test_command": "pnpm test:e2e"
+}
+```
+
+Release writes a structured verification record, records `factory.verified` and
+`factory.advanced` events, stores evidence as a task comment, and completes the
+run. If `require_release_approval` is enabled, release approval must come from
+a different authenticated member than the claimant.
+
+### `POST /api/factory/tasks/{id}/fail`
+
+Ends the current attempt without hiding the reason:
+
+```json
+{
+  "claim_token": "fc_…",
+  "failure_kind": "verification_failed",
+  "reason": "unit test project_board_reorders_cards fails"
+}
+```
+
+The task returns to backlog with its assignee cleared. Failure kinds such as
+`spec_gap`, `design_conflict`, `dependency_blocked` and `human_required` mark
+the task needs-human immediately; ordinary failures do so when the attempt cap
+is reached. The response includes `needs_human`, `human_reason`, the finished
+run and a machine-readable message.
+
+### `POST /api/factory/tasks/{id}/requeue`
+
+Admin/operator recovery path. It clears needs-human state, finishes any active run as
+`requeued`, returns the task to backlog and optionally records a reason:
+
+```json
+{ "reason": "requirements clarified by product owner" }
+```
+
+### `GET /api/factory/tasks/{id}/events`
+
+Returns the chronological factory event trail (`factory.claimed`,
+`factory.heartbeat`, `factory.advanced`, `factory.verified`, `factory.failed`,
+`factory.expired`, `factory.requeued`) with actor, run id and structured payload.
+Use it for debugging, audit and agent memory. Secret claim tokens are never
+written to events or comments.
 
 ### `DELETE /api/tasks/{id}`
 

@@ -259,12 +259,31 @@
       "items": {
        "$ref": "#/components/schemas/Task"
       }
+     },
+     "task_states": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/FactoryTaskState"
+      }
+     },
+     "wip_limit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "wip_limit_reached": {
+      "type": "boolean"
      }
     }
    },
    "FactoryBoard": {
     "type": "object",
-    "description": "Machine-readable software factory board. The test column means both unit tests and end-to-end tests.",
+    "description": "Machine-readable software factory board. The test column means both unit tests and end-to-end tests. Task states expose blockers, needs-human flags, attempts, active leases and WIP capacity.",
     "properties": {
      "project": {
       "$ref": "#/components/schemas/Project"
@@ -286,6 +305,9 @@
       "items": {
        "type": "string"
       }
+     },
+     "policy": {
+      "$ref": "#/components/schemas/FactoryPolicy"
      }
     }
    },
@@ -305,6 +327,27 @@
      },
      "message": {
       "type": "string"
+     },
+     "claim_token": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Secret lease token returned once; required for heartbeat, fail and advance"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/FactoryRun"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     }
    },
@@ -322,8 +365,25 @@
      "evidence": {
       "type": "string",
       "description": "Test output, links or summary stored as a task comment"
+     },
+     "claim_token": {
+      "type": "string",
+      "description": "Current lease token returned by claim"
+     },
+     "commit_sha": {
+      "type": "string",
+      "description": "Verified commit SHA for traceability"
+     },
+     "unit_test_command": {
+      "type": "string",
+      "description": "Actual unit-test command run; defaults to project policy when omitted"
+     },
+     "e2e_test_command": {
+      "type": "string",
+      "description": "Actual end-to-end-test command run; defaults to project policy when omitted"
      }
-    }
+    },
+    "description": "Advancement request. Active dev/test factory work requires the current claim_token. test \u2192 release also requires both pass booleans and policy-controlled evidence."
    },
    "FactoryAdvanceResponse": {
     "type": "object",
@@ -347,6 +407,26 @@
        "dev",
        "test",
        "release"
+      ]
+     },
+     "run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/FactoryRun"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "verification": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/FactoryVerification"
+       },
+       {
+        "type": "null"
+       }
       ]
      }
     }
@@ -380,6 +460,563 @@
       "items": {
        "type": "string"
       }
+     }
+    }
+   },
+   "FactoryPolicy": {
+    "type": "object",
+    "description": "Per-project factory autonomy, verification and flow-control policy. Configure under project.workflow_rules.factory.",
+    "properties": {
+     "lease_seconds": {
+      "type": "integer",
+      "description": "Lease duration in seconds, clamped between 60 and 14400"
+     },
+     "max_attempts": {
+      "type": "integer",
+      "description": "Maximum automated attempts before needs-human escalation"
+     },
+     "dev_wip_limit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "test_wip_limit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "require_release_approval": {
+      "type": "boolean",
+      "description": "Whether release approval must come from a different member than the claimant"
+     },
+     "require_evidence": {
+      "type": "boolean",
+      "description": "Whether release evidence is required",
+      "default": true
+     },
+     "unit_test_command": {
+      "type": "string",
+      "description": "Project unit-test command agents should run"
+     },
+     "e2e_test_command": {
+      "type": "string",
+      "description": "Project end-to-end-test command agents should run"
+     }
+    }
+   },
+   "FactoryRun": {
+    "type": "object",
+    "description": "One attributable factory attempt. Claim tokens are returned only at claim time; the server stores only a hash.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "task_id": {
+      "type": "string"
+     },
+     "project_id": {
+      "type": "string"
+     },
+     "member_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "active",
+       "completed",
+       "failed",
+       "expired",
+       "requeued"
+      ]
+     },
+     "phase": {
+      "type": "string"
+     },
+     "attempt": {
+      "type": "integer"
+     },
+     "lease_expires_at": {
+      "type": "string",
+      "description": "RFC 3339 lease expiry"
+     },
+     "heartbeat_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "failure_kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "failure_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "created_at": {
+      "type": "string"
+     },
+     "updated_at": {
+      "type": "string"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    }
+   },
+   "FactoryEvent": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "task_id": {
+      "type": "string"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "actor_member_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "event_type": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "payload": {
+      "type": "object"
+     },
+     "created_at": {
+      "type": "string"
+     }
+    }
+   },
+   "FactoryVerification": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "task_id": {
+      "type": "string"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "actor_member_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "commit_sha": {
+      "type": "string"
+     },
+     "unit_tests_passed": {
+      "type": "boolean"
+     },
+     "e2e_tests_passed": {
+      "type": "boolean"
+     },
+     "unit_test_command": {
+      "type": "string"
+     },
+     "e2e_test_command": {
+      "type": "string"
+     },
+     "evidence": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string"
+     }
+    }
+   },
+   "FactoryTaskState": {
+    "type": "object",
+    "properties": {
+     "task_id": {
+      "type": "string"
+     },
+     "claimable": {
+      "type": "boolean"
+     },
+     "blocked": {
+      "type": "boolean"
+     },
+     "open_blocker_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "needs_human": {
+      "type": "boolean"
+     },
+     "human_reason": {
+      "type": "string"
+     },
+     "attempt_count": {
+      "type": "integer"
+     },
+     "attempts_remaining": {
+      "type": "integer"
+     },
+     "active_run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/FactoryRun"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    }
+   },
+   "FactoryHeartbeatRequest": {
+    "type": "object",
+    "properties": {
+     "claim_token": {
+      "type": "string",
+      "description": "Current lease token"
+     },
+     "phase": {
+      "type": "string",
+      "description": "Short machine-readable progress phase"
+     },
+     "note": {
+      "type": "string",
+      "description": "Progress note recorded in the factory event trail"
+     }
+    },
+    "required": [
+     "claim_token"
+    ]
+   },
+   "FactoryFailureRequest": {
+    "type": "object",
+    "required": [
+     "claim_token",
+     "failure_kind",
+     "reason"
+    ],
+    "properties": {
+     "claim_token": {
+      "type": "string",
+      "description": "Current lease token"
+     },
+     "failure_kind": {
+      "type": "string",
+      "description": "Examples: verification_failed, implementation_blocked, spec_gap, dependency_blocked, human_required"
+     },
+     "reason": {
+      "type": "string",
+      "description": "Actionable failure detail"
+     }
+    }
+   },
+   "FactoryFailureResponse": {
+    "type": "object",
+    "properties": {
+     "task": {
+      "$ref": "#/components/schemas/Task"
+     },
+     "run": {
+      "$ref": "#/components/schemas/FactoryRun"
+     },
+     "needs_human": {
+      "type": "boolean"
+     },
+     "human_reason": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     }
+    }
+   },
+   "FactoryRequeueRequest": {
+    "type": "object",
+    "properties": {
+     "reason": {
+      "type": "string"
+     }
+    }
+   },
+   "FactoryRequeueResponse": {
+    "type": "object",
+    "properties": {
+     "task": {
+      "$ref": "#/components/schemas/Task"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/FactoryRun"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "message": {
+      "type": "string"
+     }
+    }
+   },
+   "FactoryTaskBrief": {
+    "type": "object",
+    "description": "Compact implementation contract for one factory task: requirement context, blockers, comments, checklists, verification history, current lease and project policy.",
+    "properties": {
+     "task": {
+      "$ref": "#/components/schemas/Task"
+     },
+     "project": {
+      "$ref": "#/components/schemas/Project"
+     },
+     "policy": {
+      "$ref": "#/components/schemas/FactoryPolicy"
+     },
+     "state": {
+      "$ref": "#/components/schemas/FactoryTaskState"
+     },
+     "blockers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Task"
+      }
+     },
+     "blocked_tasks": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Task"
+      }
+     },
+     "comments": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "checklists": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "verification_history": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/FactoryVerification"
+      }
+     },
+     "recent_events": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/FactoryEvent"
+      }
+     },
+     "agent_instructions": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "FactoryMetrics": {
+    "type": "object",
+    "description": "Factory operating scorecard measuring flow, recovery, lead time and first-pass quality.",
+    "properties": {
+     "backlog_count": {
+      "type": "integer"
+     },
+     "dev_count": {
+      "type": "integer"
+     },
+     "test_count": {
+      "type": "integer"
+     },
+     "release_count": {
+      "type": "integer"
+     },
+     "active_runs": {
+      "type": "integer"
+     },
+     "needs_human_count": {
+      "type": "integer"
+     },
+     "blocked_backlog_count": {
+      "type": "integer"
+     },
+     "total_attempts": {
+      "type": "integer"
+     },
+     "completed_runs": {
+      "type": "integer"
+     },
+     "failed_runs": {
+      "type": "integer"
+     },
+     "expired_runs": {
+      "type": "integer"
+     },
+     "requeued_runs": {
+      "type": "integer"
+     },
+     "releases_last_7d": {
+      "type": "integer"
+     },
+     "releases_last_30d": {
+      "type": "integer"
+     },
+     "project_id": {
+      "type": "string"
+     },
+     "mean_time_to_release_hours": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "median_time_to_release_hours": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "run_success_rate_percent": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "first_pass_yield_percent": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "verification_pass_rate_percent": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "dev_wip_limit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "test_wip_limit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "dev_wip_limit_reached": {
+      "type": "boolean"
+     },
+     "test_wip_limit_reached": {
+      "type": "boolean"
      }
     }
    }
@@ -912,7 +1549,7 @@
   },
   "/api/factory/projects/{id}": {
    "get": {
-    "summary": "Read an agent-operable software factory board by project id or key",
+    "summary": "Read an agent-operable software factory board (compatibility alias)",
     "tags": [
      "factory"
     ],
@@ -935,6 +1572,9 @@
      },
      "404": {
       "description": "Project or task not found"
+     },
+     "409": {
+      "description": "Workflow conflict"
      }
     },
     "parameters": [
@@ -978,6 +1618,9 @@
      },
      "404": {
       "description": "Project or task not found"
+     },
+     "409": {
+      "description": "Work-in-progress limit or claim contention"
      }
     },
     "parameters": [
@@ -995,7 +1638,7 @@
   },
   "/api/factory/tasks/{id}/advance": {
    "post": {
-    "summary": "Advance a dev or test task one factory column; release requires unit and e2e pass booleans",
+    "summary": "Advance a dev or test task one factory column using the active lease token; release requires unit and e2e pass booleans",
     "tags": [
      "factory"
     ],
@@ -1031,6 +1674,9 @@
      },
      "404": {
       "description": "Project or task not found"
+     },
+     "409": {
+      "description": "Stale/foreign claim token, expired lease or missing active claim"
      }
     },
     "parameters": [
@@ -2555,6 +3201,349 @@
       }
      }
     ]
+   }
+  },
+  "/api/factory/projects/{id}/board": {
+   "get": {
+    "summary": "Read the agent-operable software factory board, policy, task states, transitions and WIP capacity",
+    "tags": [
+     "factory"
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FactoryBoard"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication required"
+     },
+     "403": {
+      "description": "Insufficient permissions"
+     },
+     "404": {
+      "description": "Project or task not found"
+     },
+     "400": {
+      "description": "Validation or workflow-rule failure"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Project id or key"
+     }
+    ]
+   }
+  },
+  "/api/factory/projects/{id}/metrics": {
+   "get": {
+    "summary": "Read factory flow, recovery, lead-time and first-pass-quality metrics",
+    "tags": [
+     "factory"
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FactoryMetrics"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication required"
+     },
+     "403": {
+      "description": "Insufficient permissions"
+     },
+     "404": {
+      "description": "Project or task not found"
+     },
+     "400": {
+      "description": "Validation or workflow-rule failure"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Project id or key"
+     }
+    ]
+   }
+  },
+  "/api/factory/tasks/{id}/brief": {
+   "get": {
+    "summary": "Read one task implementation brief with requirements, blockers, policy, lease state, evidence and events",
+    "tags": [
+     "factory"
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FactoryTaskBrief"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication required"
+     },
+     "403": {
+      "description": "Insufficient permissions"
+     },
+     "404": {
+      "description": "Project or task not found"
+     },
+     "400": {
+      "description": "Validation or workflow-rule failure"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Task id"
+     }
+    ]
+   }
+  },
+  "/api/factory/tasks/{id}/events": {
+   "get": {
+    "summary": "Read the chronological factory event trail for one task",
+    "tags": [
+     "factory"
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/FactoryEvent"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication required"
+     },
+     "403": {
+      "description": "Insufficient permissions"
+     },
+     "404": {
+      "description": "Project or task not found"
+     },
+     "400": {
+      "description": "Validation or workflow-rule failure"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Task id"
+     }
+    ]
+   }
+  },
+  "/api/factory/tasks/{id}/heartbeat": {
+   "post": {
+    "summary": "Renew an active factory lease and record implementation or verification progress",
+    "tags": [
+     "factory"
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FactoryRun"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication required"
+     },
+     "403": {
+      "description": "Insufficient permissions"
+     },
+     "404": {
+      "description": "Project or task not found"
+     },
+     "400": {
+      "description": "Validation or workflow-rule failure"
+     },
+     "409": {
+      "description": "Stale/foreign claim token, expired lease, contention or work-in-progress limit"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Task id"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FactoryHeartbeatRequest"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/factory/tasks/{id}/fail": {
+   "post": {
+    "summary": "Fail the current factory attempt; requeue it or escalate it as needs-human",
+    "tags": [
+     "factory"
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FactoryFailureResponse"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication required"
+     },
+     "403": {
+      "description": "Insufficient permissions"
+     },
+     "404": {
+      "description": "Project or task not found"
+     },
+     "400": {
+      "description": "Validation or workflow-rule failure"
+     },
+     "409": {
+      "description": "Stale/foreign claim token, expired lease, contention or work-in-progress limit"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Task id"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FactoryFailureRequest"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/factory/tasks/{id}/requeue": {
+   "post": {
+    "summary": "Admin/operator recovery: clear needs-human state, finish stale active runs and return the task to backlog",
+    "tags": [
+     "factory"
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FactoryRequeueResponse"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication required"
+     },
+     "403": {
+      "description": "Insufficient permissions"
+     },
+     "404": {
+      "description": "Project or task not found"
+     },
+     "400": {
+      "description": "Validation or workflow-rule failure"
+     },
+     "409": {
+      "description": "Stale/foreign claim token, expired lease, contention or work-in-progress limit"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Task id"
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FactoryRequeueRequest"
+       }
+      }
+     }
+    }
    }
   }
  },

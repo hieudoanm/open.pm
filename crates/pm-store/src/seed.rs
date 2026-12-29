@@ -1,7 +1,7 @@
 use chrono::Duration;
 use pm_core::{
     CreateCommentRequest, CreateLabelRequest, CreateMemberRequest, CreateProjectRequest,
-    CreateSprintRequest, CreateTaskRequest, Result,
+    CreateSprintRequest, CreateTaskRequest, Result, UpdateProjectRequest,
 };
 use rusqlite::Connection;
 
@@ -81,6 +81,32 @@ pub fn seed_if_empty(conn: &Connection) -> Result<bool> {
             due_date: Some(date_in(75)),
         },
     )?;
+    projects::update_project(
+        conn,
+        &platform.id,
+        &UpdateProjectRequest {
+            key: None,
+            name: None,
+            description: None,
+            status: None,
+            lead_id: None,
+            color: None,
+            start_date: None,
+            due_date: None,
+            workflow_rules: Some(serde_json::json!({
+                "factory": {
+                    "lease_seconds": 1800,
+                    "max_attempts": 3,
+                    "dev_wip_limit": 4,
+                    "test_wip_limit": 2,
+                    "require_evidence": true,
+                    "unit_test_command": "cargo test --workspace",
+                    "e2e_test_command": "pnpm test"
+                }
+            })),
+        },
+    )?;
+
     let experience = projects::create_project(
         conn,
         "ws-default",

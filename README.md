@@ -125,7 +125,8 @@ It is designed as a small durable system rather than a large SaaS imitation:
 - Bulk task operations and cursor pagination for large workspaces
 - Machine-readable OpenAPI description at `/api/openapi.json`
 - Agent software-factory API: machine-readable project boards, atomic backlog
-  claims and guarded dev → test → release advancement
+  claims, timed leases with recovery, structured verification evidence, WIP
+  limits, failure escalation and factory metrics
 
 ## Agent software factory
 
@@ -133,27 +134,43 @@ OpenPM can operate as the coordination layer for coding agents. Every project
 uses four canonical columns:
 
 1. **Backlog** — specced work waiting for an agent
-2. **Dev** — implementation in progress
+2. **Dev** — implementation in progress under an attributable lease
 3. **Test** — unit tests and end-to-end tests are run and evidence is recorded
 4. **Release** — verified terminal state
 
 Agents authenticate with a personal API token whose user is linked to a member
-profile. The machine-readable contract is available at
-`GET /api/factory/projects/{project_id_or_key}` and includes columns,
-transitions, instructions and current tasks. The CLI exposes the same workflow:
+profile. The machine-readable board is available at
+`GET /api/factory/projects/{project_id_or_key}/board` and includes columns,
+per-task blocked/needs-human/lease state, WIP limits, transitions, project
+verification commands and explicit instructions. Claims are atomic and return a
+one-time `claim_token` plus a timed run lease; active leases prevent ordinary
+move APIs from bypassing the factory gates, heartbeats renew the lease,
+expired leases are recovered back to backlog, and repeated failures or unclear
+requirements escalate to needs-human instead of retrying forever.
+
+The CLI exposes the same workflow:
 
 ```bash
 export PM_API_TOKEN=opm_...
 pm factory board PLAT
 pm factory claim PLAT
-pm factory advance <task-id>
-pm factory advance <task-id> --unit-tests-passed --e2e-tests-passed --evidence "cargo test: pass; playwright e2e: pass"
+pm factory brief <task-id>
+pm factory heartbeat <task-id> --claim-token fc_... --phase implementing
+pm factory advance <task-id> --claim-token fc_...
+pm factory advance <task-id> --claim-token fc_... --unit-tests-passed --e2e-tests-passed --commit-sha <sha> --evidence "cargo test: pass; playwright e2e: pass"
+pm factory metrics PLAT
 ```
 
+If work cannot proceed, use `pm factory fail <task-id> --claim-token fc_... --kind verification_failed --reason "..."`; the factory requeues it or marks it
+needs-human after the configured attempt cap. Admin operators can explicitly recover
+it with `pm factory requeue <task-id> --reason "clarified"`. The event trail is
+available through `pm factory events <task-id>`.
+
 Moving from test to release through the factory API requires both test booleans;
-evidence is stored as a task comment. Legacy statuses (`todo`, `in_progress`,
-`in_review`, `done`, `cancelled`) are accepted as aliases and migrated into the
-four canonical columns.
+structured verification records include evidence, commit SHA and the actual unit
+and e2e commands. Legacy statuses (`todo`, `in_progress`, `in_review`, `done`,
+`cancelled`) are accepted as aliases and migrated into the four canonical
+columns.
 
 ## Quick start
 
@@ -236,9 +253,15 @@ pm import-tasks --format github --project OSS issues.json
 pm import-tasks --format jira --project OSS jira.json
 pm tasks list [--status backlog] [--project ID]  # remote mode, needs PM_API_TOKEN
 pm tasks move <id> release                    # move a task remotely
-pm factory board PLAT                         # agent-readable factory board
+pm factory board PLAT                         # agent-readable factory board and policy
+pm factory metrics PLAT                       # flow, recovery, lead time and quality metrics
 pm factory claim PLAT                         # atomically claim backlog work into dev
-pm factory advance <id> --unit-tests-passed --e2e-tests-passed --evidence "passing"
+pm factory brief <id>                         # task brief, blockers, policy and lease state
+pm factory heartbeat <id> --claim-token fc_... --phase implementing
+pm factory advance <id> --claim-token fc_... --unit-tests-passed --e2e-tests-passed --evidence "passing"
+pm factory fail <id> --claim-token fc_... --kind verification_failed --reason "test failed"
+pm factory requeue <id> --reason "clarified"  # operator recovery
+pm factory events <id>                        # chronological factory audit trail
 pm --help             # all commands and environment variables
 ```
 
@@ -371,9 +394,16 @@ PATCH  /api/tasks/{id}
 DELETE /api/tasks/{id}
 POST   /api/tasks/{id}/move
 
-GET    /api/factory/projects/{id_or_key}
+GET    /api/factory/projects/{id_or_key}/board
+GET    /api/factory/projects/{id_or_key}       # compatibility alias
+GET    /api/factory/projects/{id_or_key}/metrics
 POST   /api/factory/projects/{id_or_key}/claim
+GET    /api/factory/tasks/{id}/brief
+GET    /api/factory/tasks/{id}/events
+POST   /api/factory/tasks/{id}/heartbeat
 POST   /api/factory/tasks/{id}/advance
+POST   /api/factory/tasks/{id}/fail
+POST   /api/factory/tasks/{id}/requeue
 
 GET    /api/tasks/{id}/comments
 POST   /api/tasks/{id}/comments

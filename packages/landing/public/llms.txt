@@ -12,8 +12,13 @@
 
 ## Agent software factory
 - Canonical columns: backlog → dev → test (unit tests and end-to-end tests) → release
-- API contract: GET /api/factory/projects/{project_id_or_key}
-- Claim work: POST /api/factory/projects/{project_id_or_key}/claim
-- Advance one column: POST /api/factory/tasks/{task_id}/advance
-- Release gate: unit_tests_passed=true and e2e_tests_passed=true with evidence
-- CLI: pm factory board|claim PROJECT; pm factory advance TASK --unit-tests-passed --e2e-tests-passed --evidence TEXT
+- Board/policy/states: GET /api/factory/projects/{project_id_or_key}/board
+- Metrics: GET /api/factory/projects/{project_id_or_key}/metrics
+- Claim work: POST /api/factory/projects/{project_id_or_key}/claim; store the one-time claim_token and lease_expires_at
+- Task context: GET /api/factory/tasks/{task_id}/brief
+- Renew lease: POST /api/factory/tasks/{task_id}/heartbeat with claim_token, phase and note
+- Advance one column: POST /api/factory/tasks/{task_id}/advance with claim_token; ordinary move APIs cannot bypass an active lease
+- Release gate: unit_tests_passed=true and e2e_tests_passed=true with evidence, commit SHA and verification commands
+- Failure recovery: POST /api/factory/tasks/{task_id}/fail with failure_kind and reason; expired or failed attempts requeue, then needs-human after the attempt cap
+- Operator recovery: POST /api/factory/tasks/{task_id}/requeue; audit with GET /api/factory/tasks/{task_id}/events
+- CLI: pm factory board|metrics PROJECT; pm factory brief|events TASK; pm factory claim PROJECT; pm factory heartbeat|advance|fail|requeue TASK with the active claim token

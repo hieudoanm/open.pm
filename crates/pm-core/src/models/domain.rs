@@ -465,6 +465,12 @@ pub struct FactoryColumn {
     pub position: i64,
     pub task_count: i64,
     pub tasks: Vec<Task>,
+    #[serde(default)]
+    pub task_states: Vec<FactoryTaskState>,
+    #[serde(default)]
+    pub wip_limit: Option<i64>,
+    #[serde(default)]
+    pub wip_limit_reached: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -481,12 +487,18 @@ pub struct FactoryBoard {
     pub columns: Vec<FactoryColumn>,
     pub transitions: Vec<FactoryTransition>,
     pub agent_instructions: Vec<String>,
+    #[serde(default)]
+    pub policy: FactoryPolicy,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FactoryClaimResponse {
     pub task: Option<Task>,
     pub message: String,
+    #[serde(default)]
+    pub claim_token: Option<String>,
+    #[serde(default)]
+    pub run: Option<FactoryRun>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -494,6 +506,174 @@ pub struct FactoryAdvanceResponse {
     pub task: Task,
     pub from: String,
     pub to: String,
+    #[serde(default)]
+    pub run: Option<FactoryRun>,
+    #[serde(default)]
+    pub verification: Option<FactoryVerification>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryPolicy {
+    #[serde(default = "default_factory_lease_seconds")]
+    pub lease_seconds: i64,
+    #[serde(default = "default_factory_max_attempts")]
+    pub max_attempts: i64,
+    #[serde(default)]
+    pub dev_wip_limit: Option<i64>,
+    #[serde(default)]
+    pub test_wip_limit: Option<i64>,
+    #[serde(default)]
+    pub require_release_approval: bool,
+    #[serde(default = "default_factory_require_evidence")]
+    pub require_evidence: bool,
+    #[serde(default)]
+    pub unit_test_command: String,
+    #[serde(default)]
+    pub e2e_test_command: String,
+}
+
+impl Default for FactoryPolicy {
+    fn default() -> Self {
+        Self {
+            lease_seconds: default_factory_lease_seconds(),
+            max_attempts: default_factory_max_attempts(),
+            dev_wip_limit: None,
+            test_wip_limit: None,
+            require_release_approval: false,
+            require_evidence: default_factory_require_evidence(),
+            unit_test_command: String::new(),
+            e2e_test_command: String::new(),
+        }
+    }
+}
+
+fn default_factory_lease_seconds() -> i64 {
+    1800
+}
+
+fn default_factory_max_attempts() -> i64 {
+    3
+}
+
+fn default_factory_require_evidence() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryRun {
+    pub id: String,
+    pub task_id: String,
+    pub project_id: String,
+    pub member_id: Option<String>,
+    pub status: String,
+    pub phase: String,
+    pub attempt: i64,
+    pub lease_expires_at: String,
+    pub heartbeat_at: Option<String>,
+    pub failure_kind: Option<String>,
+    pub failure_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub finished_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryEvent {
+    pub id: String,
+    pub task_id: String,
+    pub run_id: Option<String>,
+    pub actor_member_id: Option<String>,
+    pub event_type: String,
+    pub message: String,
+    pub payload: serde_json::Value,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryVerification {
+    pub id: String,
+    pub task_id: String,
+    pub run_id: Option<String>,
+    pub actor_member_id: Option<String>,
+    pub commit_sha: String,
+    pub unit_tests_passed: bool,
+    pub e2e_tests_passed: bool,
+    pub unit_test_command: String,
+    pub e2e_test_command: String,
+    pub evidence: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryTaskState {
+    pub task_id: String,
+    pub claimable: bool,
+    pub blocked: bool,
+    pub open_blocker_ids: Vec<String>,
+    pub needs_human: bool,
+    pub human_reason: String,
+    pub attempt_count: i64,
+    pub attempts_remaining: i64,
+    pub active_run: Option<FactoryRun>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryTaskBrief {
+    pub task: Task,
+    pub project: Project,
+    pub policy: FactoryPolicy,
+    pub state: FactoryTaskState,
+    pub blockers: Vec<Task>,
+    pub blocked_tasks: Vec<Task>,
+    pub comments: Vec<Comment>,
+    pub checklists: Vec<Checklist>,
+    pub verification_history: Vec<FactoryVerification>,
+    pub recent_events: Vec<FactoryEvent>,
+    pub agent_instructions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryMetrics {
+    pub project_id: String,
+    pub backlog_count: i64,
+    pub dev_count: i64,
+    pub test_count: i64,
+    pub release_count: i64,
+    pub active_runs: i64,
+    pub needs_human_count: i64,
+    pub blocked_backlog_count: i64,
+    pub total_attempts: i64,
+    pub completed_runs: i64,
+    pub failed_runs: i64,
+    pub expired_runs: i64,
+    pub requeued_runs: i64,
+    pub releases_last_7d: i64,
+    pub releases_last_30d: i64,
+    pub mean_time_to_release_hours: Option<f64>,
+    pub median_time_to_release_hours: Option<f64>,
+    pub run_success_rate_percent: Option<f64>,
+    pub first_pass_yield_percent: Option<f64>,
+    pub verification_pass_rate_percent: Option<f64>,
+    pub dev_wip_limit: Option<i64>,
+    pub test_wip_limit: Option<i64>,
+    pub dev_wip_limit_reached: bool,
+    pub test_wip_limit_reached: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryFailureResponse {
+    pub task: Task,
+    pub run: FactoryRun,
+    pub needs_human: bool,
+    pub human_reason: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FactoryRequeueResponse {
+    pub task: Task,
+    pub run: Option<FactoryRun>,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -3204,18 +3204,11 @@ async fn inbound_email_is_secret_gated_and_creates_tasks() {
 #[tokio::test]
 async fn software_factory_board_claim_and_release_gate_are_agent_readable() {
     let (_directory, state) = state().await;
-
     let (status, member) = json_request(
         &state,
         "POST",
         "/api/members",
-        Some(json!({
-            "name": "Factory Agent",
-            "email": "agent@example.com",
-            "role": "Automation",
-            "avatar_color": "#111111",
-            "weekly_capacity": 40.0
-        })),
+        Some(json!({ "name": "Factory Agent", "email": "factory.agent@example.com", "role": "member" })),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -3223,10 +3216,10 @@ async fn software_factory_board_claim_and_release_gate_are_agent_readable() {
     {
         let conn = state.db.get().await.expect("connection");
         conn.execute(
-            "UPDATE users SET member_id = ?1",
+            "UPDATE users SET member_id = ?1 WHERE email = 'admin@example.com'",
             rusqlite::params![member_id],
         )
-        .expect("link admin to agent member");
+        .expect("link admin to member");
     }
 
     let (status, project) = json_request(
@@ -3234,24 +3227,44 @@ async fn software_factory_board_claim_and_release_gate_are_agent_readable() {
         "POST",
         "/api/projects",
         Some(json!({
-            "key": "sf",
+            "key": "SF",
             "name": "Software Factory",
-            "description": "Agent-operated delivery",
-            "status": "active",
-            "lead_id": member_id,
+            "description": "Agent-operable factory",
+            "lead_id": member["id"],
             "color": "#111111",
-            "start_date": null,
-            "due_date": null
+            "kind": "software"
         })),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     let project_id = project["id"].as_str().expect("project id").to_string();
+    {
+        let conn = state.db.get().await.expect("connection");
+        let rules = json!({
+            "require_assignee_to_start": true,
+            "block_release_with_open_blockers": true,
+            "block_done_with_open_blockers": true,
+            "factory": {
+                "lease_seconds": 60,
+                "max_attempts": 3,
+                "test_wip_limit": 2,
+                "require_evidence": true,
+                "unit_test_command": "cargo test --workspace --lib",
+                "e2e_test_command": "pnpm test:e2e"
+            }
+        })
+        .to_string();
+        conn.execute(
+            "UPDATE projects SET workflow_rules = ?1 WHERE id = ?2",
+            rusqlite::params![rules, project_id],
+        )
+        .expect("factory policy");
+    }
 
     let mut task_ids = Vec::new();
     for (title, priority) in [
-        ("Implement first factory task", "medium"),
-        ("Implement urgent factory task", "urgent"),
+        ("Factory medium work", "medium"),
+        ("Factory urgent work", "urgent"),
     ] {
         let (status, task) = json_request(
             &state,
@@ -3260,171 +3273,513 @@ async fn software_factory_board_claim_and_release_gate_are_agent_readable() {
             Some(json!({
                 "project_id": project_id,
                 "title": title,
-                "description": "Acceptance criteria are explicit",
-                "status": "backlog",
                 "priority": priority,
-                "kind": "task",
-                "sprint_id": null,
-                "parent_id": null,
-                "assignee_id": null,
-                "reporter_id": member_id,
-                "estimate": 2.0,
-                "start_date": null,
-                "due_date": null,
-                "labels": []
+                "kind": "feature"
             })),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(task["status"], "backlog");
         task_ids.push(task["id"].as_str().expect("task id").to_string());
     }
+    let medium_id = task_ids[0].clone();
+    let urgent_id = task_ids[1].clone();
 
-    let (status, board) = json_request(&state, "GET", "/api/factory/projects/SF", None).await;
-    assert_eq!(status, StatusCode::OK);
-    let column_ids: Vec<&str> = board["columns"]
+    let (status, board) = json_request(&state, "GET", "/api/factory/projects/SF/board", None).await;
+    assert_eq!(status, StatusCode::OK, "{board}");
+    assert_eq!(
+        board["columns"].as_array().expect("columns").len(),
+        4,
+        "{board}"
+    );
+    assert_eq!(board["columns"][0]["id"], "backlog");
+    assert_eq!(board["columns"][1]["id"], "dev");
+    assert_eq!(board["columns"][2]["id"], "test");
+    assert_eq!(board["columns"][3]["id"], "release");
+    assert_eq!(board["policy"]["lease_seconds"], 60);
+    assert_eq!(board["policy"]["max_attempts"], 3);
+    assert_eq!(
+        board["policy"]["unit_test_command"],
+        "cargo test --workspace --lib"
+    );
+    let backlog_states = board["columns"][0]["task_states"]
         .as_array()
-        .expect("columns")
-        .iter()
-        .map(|column| column["id"].as_str().expect("column id"))
-        .collect();
-    assert_eq!(column_ids, ["backlog", "dev", "test", "release"]);
-    assert_eq!(board["columns"][0]["task_count"], 2);
-    assert!(
-        board["columns"][2]["description"]
-            .as_str()
-            .expect("test description")
-            .contains("unit tests and end-to-end tests")
-    );
-    assert!(
-        board["agent_instructions"]
-            .as_array()
-            .expect("instructions")
-            .iter()
-            .any(|line| line.as_str().unwrap_or_default().contains("/claim"))
-    );
+        .expect("backlog task states");
+    assert_eq!(backlog_states.len(), 2);
+    assert!(backlog_states.iter().all(|state| {
+        state["blocked"] == false && state["needs_human"] == false && state["claimable"] == true
+    }));
 
-    let (status, direct_backlog_advance) = json_request(
+    let (status, direct) = json_request(
         &state,
         "POST",
-        &format!("/api/factory/tasks/{}/advance", task_ids[0]),
+        &format!("/api/factory/tasks/{urgent_id}/advance"),
         Some(json!({})),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(
-        direct_backlog_advance["error"]
+        direct["error"]
             .as_str()
             .expect("error")
-            .contains("claim endpoint")
+            .contains("claimed atomically")
     );
 
     let (status, claim) =
         json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;
     assert_eq!(status, StatusCode::OK);
-    let claimed = claim["task"].clone();
-    assert_eq!(claimed["id"], task_ids[1]);
-    assert_eq!(claimed["status"], "dev");
-    assert_eq!(claimed["assignee_id"], member_id);
-    let claimed_id = claimed["id"].as_str().expect("claimed id").to_string();
+    assert_eq!(claim["task"]["id"], urgent_id);
+    assert_eq!(claim["task"]["status"], "dev");
+    let claim_token = claim["claim_token"].as_str().expect("claim token");
+    assert!(claim_token.starts_with("fc_"));
+    assert_eq!(claim["run"]["status"], "active");
+    assert_eq!(claim["run"]["phase"], "dev");
+    assert_eq!(claim["run"]["attempt"], 1);
+    let first_run_id = claim["run"]["id"].as_str().expect("run id").to_string();
+
+    let (status, bypass_release) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{urgent_id}/move"),
+        Some(json!({ "status": "release", "position": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(
+        bypass_release["error"]
+            .as_str()
+            .expect("error")
+            .contains("active factory lease")
+    );
+
+    let (status, _missing_heartbeat) = json_request(
+        &state,
+        "POST",
+        &format!("/api/factory/tasks/{urgent_id}/heartbeat"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _wrong_heartbeat) = json_request(
+        &state,
+        "POST",
+        &format!("/api/factory/tasks/{urgent_id}/heartbeat"),
+        Some(json!({ "claim_token": "fc_wrong", "phase": "implementation" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, heartbeat) = json_request(
+        &state,
+        "POST",
+        &format!("/api/factory/tasks/{urgent_id}/heartbeat"),
+        Some(json!({ "claim_token": claim_token, "phase": "implementation" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(heartbeat["id"], first_run_id);
+    assert_eq!(heartbeat["status"], "active");
+    assert!(heartbeat["heartbeat_at"].is_string());
+
+    let (status, brief) = json_request(
+        &state,
+        "GET",
+        &format!("/api/factory/tasks/{urgent_id}/brief"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(brief["task"]["id"], urgent_id);
+    assert_eq!(brief["state"]["active_run"]["id"], first_run_id);
+    assert_eq!(brief["state"]["active_run"]["phase"], "implementation");
+    assert_eq!(
+        brief["policy"]["unit_test_command"],
+        "cargo test --workspace --lib"
+    );
+    assert!(
+        brief["agent_instructions"]
+            .as_array()
+            .expect("agent instructions")
+            .len()
+            >= 2
+    );
+
+    let (status, events) = json_request(
+        &state,
+        "GET",
+        &format!("/api/factory/tasks/{urgent_id}/events"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let event_types: Vec<&str> = events
+        .as_array()
+        .expect("factory events")
+        .iter()
+        .filter_map(|event| event["event_type"].as_str())
+        .collect();
+    assert!(event_types.contains(&"factory.claimed"));
+    assert!(event_types.contains(&"factory.heartbeat"));
+
+    let (status, _no_token) = json_request(
+        &state,
+        "POST",
+        &format!("/api/factory/tasks/{urgent_id}/advance"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _wrong_token) = json_request(
+        &state,
+        "POST",
+        &format!("/api/factory/tasks/{urgent_id}/advance"),
+        Some(json!({ "claim_token": "fc_wrong" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
 
     let (status, advanced) = json_request(
         &state,
         "POST",
-        &format!("/api/factory/tasks/{claimed_id}/advance"),
-        Some(json!({})),
+        &format!("/api/factory/tasks/{urgent_id}/advance"),
+        Some(json!({ "claim_token": claim_token, "phase": "implementation complete" })),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::OK, "{advanced}");
     assert_eq!(advanced["from"], "dev");
     assert_eq!(advanced["to"], "test");
     assert_eq!(advanced["task"]["status"], "test");
+    assert_eq!(advanced["run"]["phase"], "test");
 
-    let (status, rejected) = json_request(
+    let (status, rejected_release) = json_request(
         &state,
         "POST",
-        &format!("/api/factory/tasks/{claimed_id}/advance"),
-        Some(json!({ "unit_tests_passed": true, "e2e_tests_passed": false })),
+        &format!("/api/factory/tasks/{urgent_id}/advance"),
+        Some(json!({
+            "claim_token": claim_token,
+            "unit_tests_passed": true,
+            "e2e_tests_passed": false,
+        })),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(
-        rejected["error"]
+        rejected_release["error"]
             .as_str()
             .expect("error")
-            .contains("unit_tests_passed")
+            .contains("unit_tests_passed=true and e2e_tests_passed=true")
+    );
+
+    let (status, missing_evidence) = json_request(
+        &state,
+        "POST",
+        &format!("/api/factory/tasks/{urgent_id}/advance"),
+        Some(json!({
+            "claim_token": claim_token,
+            "unit_tests_passed": true,
+            "e2e_tests_passed": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        missing_evidence["error"]
+            .as_str()
+            .expect("error")
+            .contains("verification evidence")
     );
 
     let (status, released) = json_request(
         &state,
         "POST",
-        &format!("/api/factory/tasks/{claimed_id}/advance"),
+        &format!("/api/factory/tasks/{urgent_id}/advance"),
         Some(json!({
+            "claim_token": claim_token,
             "unit_tests_passed": true,
             "e2e_tests_passed": true,
-            "evidence": "cargo test --workspace: pass; playwright e2e: pass"
+            "evidence": "unit and e2e suites passed in CI",
+            "commit_sha": "0123456789abcdef0123456789abcdef01234567"
         })),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(released["from"], "test");
+    assert_eq!(status, StatusCode::OK, "{released}");
     assert_eq!(released["to"], "release");
-    assert_eq!(released["task"]["status"], "release");
-    assert!(released["task"]["completed_at"].is_string());
+    assert_eq!(released["run"]["status"], "completed");
+    assert_eq!(
+        released["verification"]["commit_sha"],
+        "0123456789abcdef0123456789abcdef01234567"
+    );
+    assert_eq!(
+        released["verification"]["unit_test_command"],
+        "cargo test --workspace --lib"
+    );
+    assert_eq!(released["verification"]["unit_tests_passed"], true);
+    assert_eq!(released["verification"]["e2e_tests_passed"], true);
+    assert_eq!(
+        released["verification"]["evidence"],
+        "unit and e2e suites passed in CI"
+    );
 
     let (status, comments) = json_request(
         &state,
         "GET",
-        &format!("/api/tasks/{claimed_id}/comments"),
+        &format!("/api/tasks/{urgent_id}/comments"),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(
-        comments
-            .as_array()
-            .expect("comments")
-            .iter()
-            .any(|comment| comment["body"]
-                .as_str()
-                .unwrap_or_default()
-                .contains("Factory verification evidence"))
-    );
+    let comments = comments.as_array().expect("comments");
+    assert!(comments.iter().any(|comment| {
+        comment["body"]
+            .as_str()
+            .is_some_and(|content| content.contains("Factory verification evidence"))
+    }));
+
+    let (status, metrics) =
+        json_request(&state, "GET", "/api/factory/projects/SF/metrics", None).await;
+    assert_eq!(status, StatusCode::OK, "{metrics}");
+    assert_eq!(metrics["completed_runs"], 1, "{metrics}");
+    assert_eq!(metrics["release_count"], 1);
+    assert_eq!(metrics["verification_pass_rate_percent"], 100.0);
+    assert!(metrics["total_attempts"].as_i64().expect("total attempts") >= 1);
 
     let (status, second_claim) =
         json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(second_claim["task"]["id"], task_ids[0]);
+    assert_eq!(second_claim["task"]["id"], medium_id);
+    assert_eq!(second_claim["run"]["attempt"], 1);
+    let second_run_id = second_claim["run"]["id"]
+        .as_str()
+        .expect("second run id")
+        .to_string();
+    let second_token = second_claim["claim_token"]
+        .as_str()
+        .expect("second claim token")
+        .to_string();
+
+    let (status, _failed_wrong_token) = json_request(
+        &state,
+        "POST",
+        &format!("/api/factory/tasks/{medium_id}/fail"),
+        Some(json!({
+            "claim_token": "fc_wrong",
+            "failure_kind": "verification_failed",
+            "reason": "wrong token"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, failed) = json_request(
+        &state,
+        "POST",
+        &format!("/api/factory/tasks/{medium_id}/fail"),
+        Some(json!({
+            "claim_token": second_token,
+            "failure_kind": "verification_failed",
+            "reason": "unit tests failed"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{failed}");
+    assert_eq!(failed["run"]["status"], "failed");
+    assert_eq!(failed["run"]["failure_kind"], "verification_failed");
+    assert_eq!(failed["task"]["status"], "backlog");
+    assert!(failed["task"]["assignee_id"].is_null());
+    assert_eq!(failed["needs_human"], false);
+    assert_eq!(
+        failed["message"],
+        "task returned to backlog for another factory attempt"
+    );
+
+    let (status, retry_claim) =
+        json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(retry_claim["task"]["id"], medium_id);
+    assert_eq!(retry_claim["run"]["attempt"], 2);
+    let retry_run_id = retry_claim["run"]["id"]
+        .as_str()
+        .expect("retry run id")
+        .to_string();
+    assert_ne!(retry_run_id, second_run_id);
+
+    {
+        let conn = state.db.get().await.expect("connection");
+        conn.execute(
+            "UPDATE factory_runs SET lease_expires_at = '2000-01-01T00:00:00Z' WHERE id = ?1",
+            rusqlite::params![retry_run_id],
+        )
+        .expect("expire retry lease");
+    }
+    let (status, recovered_board) =
+        json_request(&state, "GET", "/api/factory/projects/SF/board", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let medium_state = recovered_board["columns"][0]["task_states"]
+        .as_array()
+        .expect("states")
+        .iter()
+        .find(|task_state| task_state["task_id"] == medium_id)
+        .expect("medium state");
+    assert_eq!(medium_state["attempt_count"], 2);
+    assert_eq!(medium_state["needs_human"], false);
+    assert_eq!(medium_state["claimable"], true);
+    assert!(medium_state["active_run"].is_null());
+
+    let (status, medium_task) =
+        json_request(&state, "GET", &format!("/api/tasks/{medium_id}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(medium_task["status"], "backlog");
+    assert!(medium_task["assignee_id"].is_null());
+
+    let mut dependency_ids = Vec::new();
+    for (title, priority) in [
+        ("Factory blocker", "low"),
+        ("Factory blocked urgent", "urgent"),
+    ] {
+        let (status, task) = json_request(
+            &state,
+            "POST",
+            "/api/tasks",
+            Some(json!({
+                "project_id": project_id,
+                "title": title,
+                "priority": priority,
+                "kind": "feature"
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        dependency_ids.push(task["id"].as_str().expect("task id").to_string());
+    }
+    let blocker_id = dependency_ids[0].clone();
+    let blocked_id = dependency_ids[1].clone();
+    let (status, dependency) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{blocked_id}/dependencies"),
+        Some(json!({ "blocker_id": blocker_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(dependency["blocker_id"], blocker_id);
+
+    let (status, unblocked_claim) =
+        json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(unblocked_claim["task"]["id"], medium_id);
+    let medium_work_token = unblocked_claim["claim_token"]
+        .as_str()
+        .expect("medium token")
+        .to_string();
+
+    let (status, blocker_claim) =
+        json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(blocker_claim["task"]["id"], blocker_id);
+
+    let (status, spec_gap_task) = json_request(
+        &state,
+        "POST",
+        "/api/tasks",
+        Some(json!({
+            "project_id": project_id,
+            "title": "Factory unclear specification",
+            "priority": "high",
+            "kind": "feature"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let spec_gap_id = spec_gap_task["id"]
+        .as_str()
+        .expect("spec gap id")
+        .to_string();
+
+    let (status, spec_claim) =
+        json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(spec_claim["task"]["id"], spec_gap_id);
+    let spec_token = spec_claim["claim_token"]
+        .as_str()
+        .expect("spec token")
+        .to_string();
+    let (status, spec_failed) = json_request(
+        &state,
+        "POST",
+        &format!("/api/factory/tasks/{spec_gap_id}/fail"),
+        Some(json!({
+            "claim_token": spec_token,
+            "failure_kind": "spec_gap",
+            "reason": "acceptance criteria are ambiguous"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(spec_failed["needs_human"], true);
+
+    let (status, needs_human_board) =
+        json_request(&state, "GET", "/api/factory/projects/SF/board", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let spec_state = needs_human_board["columns"][0]["task_states"]
+        .as_array()
+        .expect("states")
+        .iter()
+        .find(|task_state| task_state["task_id"] == spec_gap_id)
+        .expect("spec state");
+    assert_eq!(spec_state["needs_human"], true);
+    assert_eq!(spec_state["claimable"], false);
+
+    let (status, no_claimable) =
+        json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(no_claimable["task"].is_null());
+
+    let (status, requeued) = json_request(
+        &state,
+        "POST",
+        &format!("/api/factory/tasks/{spec_gap_id}/requeue"),
+        Some(json!({ "reason": "requirements clarified" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(requeued["task"]["status"], "backlog");
+    assert!(requeued["run"].is_null());
+
+    let (status, moved_release) = json_request(
+        &state,
+        "POST",
+        &format!("/api/tasks/{spec_gap_id}/move"),
+        Some(json!({ "status": "release", "position": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved_release}");
+
+    let (status, empty_claim) =
+        json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(empty_claim["task"].is_null());
+    assert_eq!(empty_claim["message"], "no claimable backlog work");
 
     let (status, other_workspace) = json_request(
         &state,
         "POST",
         "/api/workspaces",
-        Some(json!({ "name": "Other Workspace", "slug": "other" })),
+        Some(json!({ "name": "Other Factory Workspace", "slug": "other-factory" })),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let other_workspace_id = other_workspace["id"].as_str().expect("workspace id");
-    let second_claimed_id = second_claim["task"]["id"].as_str().expect("second id");
-    let (status, _cross_tenant) = json_request_with_workspace(
-        &state,
-        other_workspace_id,
-        "POST",
-        &format!("/api/factory/tasks/{second_claimed_id}/advance"),
-        Some(json!({})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-
+    let other_workspace_id = other_workspace["id"]
+        .as_str()
+        .expect("other workspace id")
+        .to_string();
     {
         let conn = state.db.get().await.expect("connection");
+        let other_workspace_id = other_workspace["id"].as_str().expect("workspace id");
         pm_store::projects::create_project(
             &conn,
             other_workspace_id,
             &pm_core::CreateProjectRequest {
                 key: "OTHER".into(),
-                name: "Other factory".into(),
-                description: "Cross-tenant guard".into(),
+                name: "Other Factory".into(),
+                description: String::new(),
                 status: "active".into(),
                 lead_id: None,
                 color: "#111111".into(),
@@ -3434,9 +3789,27 @@ async fn software_factory_board_claim_and_release_gate_are_agent_readable() {
         )
         .expect("other project");
     }
+    let (status, _foreign_board) = json_request_with_workspace(
+        &state,
+        &other_workspace_id,
+        "GET",
+        "/api/factory/projects/SF/board",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _foreign_advance) = json_request_with_workspace(
+        &state,
+        &other_workspace_id,
+        "POST",
+        &format!("/api/factory/tasks/{medium_id}/advance"),
+        Some(json!({ "claim_token": medium_work_token })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, wrong_member_workspace) = json_request_with_workspace(
         &state,
-        other_workspace_id,
+        &other_workspace_id,
         "POST",
         "/api/factory/projects/OTHER/claim",
         None,
@@ -3449,10 +3822,4 @@ async fn software_factory_board_claim_and_release_gate_are_agent_readable() {
             .expect("error")
             .contains("in this workspace")
     );
-
-    let (status, empty_claim) =
-        json_request(&state, "POST", "/api/factory/projects/SF/claim", None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(empty_claim["task"].is_null());
-    assert_eq!(empty_claim["message"], "no claimable backlog work");
 }

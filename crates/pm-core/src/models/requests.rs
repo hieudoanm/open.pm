@@ -427,6 +427,40 @@ pub struct FactoryAdvanceRequest {
     pub e2e_tests_passed: bool,
     #[serde(default)]
     pub evidence: String,
+    #[serde(default)]
+    pub claim_token: String,
+    #[serde(default)]
+    pub commit_sha: String,
+    #[serde(default)]
+    pub unit_test_command: String,
+    #[serde(default)]
+    pub e2e_test_command: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FactoryHeartbeatRequest {
+    #[serde(default)]
+    pub claim_token: String,
+    #[serde(default)]
+    pub phase: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FactoryFailureRequest {
+    #[serde(default)]
+    pub claim_token: String,
+    #[serde(default)]
+    pub failure_kind: String,
+    #[serde(default)]
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FactoryRequeueRequest {
+    #[serde(default)]
+    pub reason: String,
 }
 
 #[derive(Debug, Deserialize)]

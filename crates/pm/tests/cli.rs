@@ -477,6 +477,26 @@ async fn tasks_remote_lists_and_moves_tasks_against_a_live_server() {
         .expect("tasks json");
     let task_id = tasks[0]["id"].as_str().expect("task id").to_string();
 
+    for (arguments, expected) in [
+        (vec!["factory", "metrics", "PLAT"], "flow: backlog="),
+        (
+            vec!["factory", "brief", task_id.as_str()],
+            "unit-test suite:",
+        ),
+        (vec!["factory", "events", task_id.as_str()], ""),
+    ] {
+        let output = pm(directory.path())
+            .args(arguments)
+            .env("PM_API_TOKEN", api_token)
+            .env("PM_API_URL", &base)
+            .output()
+            .expect("factory command");
+        assert!(output.status.success(), "{}", output_text(&output));
+        if !expected.is_empty() {
+            assert!(output_text(&output).contains(expected));
+        }
+    }
+
     let moved = pm(directory.path())
         .args(["tasks", "move", &task_id, "release"])
         .env("PM_API_TOKEN", api_token)

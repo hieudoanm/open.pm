@@ -32,7 +32,7 @@ const FEATURES: Feature[] = [
   },
   {
     title: 'Agent software factory',
-    body: 'Move work through exactly four columns — backlog, dev, unit/e2e test and release — with an API for atomic agent claims.',
+    body: 'Move work through exactly four columns — backlog, dev, unit/e2e test and release — with atomic agent claims, timed leases, recovery and structured verification evidence.',
     icon: PiColumns,
   },
   {

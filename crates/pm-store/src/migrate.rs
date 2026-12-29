@@ -302,6 +302,62 @@ pub fn migrate_db(conn: &Connection) -> Result<()> {
             PRIMARY KEY (user_id, workspace_id)
         );
 
+        CREATE TABLE IF NOT EXISTS factory_runs (
+            id                TEXT PRIMARY KEY,
+            task_id           TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            project_id        TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            member_id         TEXT REFERENCES members(id) ON DELETE SET NULL,
+            claim_token_hash  TEXT NOT NULL UNIQUE,
+            status            TEXT NOT NULL,
+            phase             TEXT NOT NULL DEFAULT 'dev',
+            attempt           INTEGER NOT NULL DEFAULT 1,
+            lease_expires_at  TEXT NOT NULL,
+            heartbeat_at      TEXT,
+            failure_kind      TEXT,
+            failure_reason    TEXT,
+            created_at        TEXT NOT NULL,
+            updated_at        TEXT NOT NULL,
+            finished_at       TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS factory_task_controls (
+            task_id      TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+            needs_human  INTEGER NOT NULL DEFAULT 0,
+            human_reason TEXT NOT NULL DEFAULT '',
+            updated_at   TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS factory_events (
+            id             TEXT PRIMARY KEY,
+            task_id        TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            run_id         TEXT REFERENCES factory_runs(id) ON DELETE SET NULL,
+            actor_member_id TEXT REFERENCES members(id) ON DELETE SET NULL,
+            event_type     TEXT NOT NULL,
+            message        TEXT NOT NULL,
+            payload        TEXT NOT NULL DEFAULT '{}',
+            created_at     TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS factory_verifications (
+            id                TEXT PRIMARY KEY,
+            task_id           TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            run_id            TEXT REFERENCES factory_runs(id) ON DELETE SET NULL,
+            actor_member_id   TEXT REFERENCES members(id) ON DELETE SET NULL,
+            commit_sha        TEXT NOT NULL DEFAULT '',
+            unit_tests_passed INTEGER NOT NULL DEFAULT 0,
+            e2e_tests_passed  INTEGER NOT NULL DEFAULT 0,
+            unit_test_command TEXT NOT NULL DEFAULT '',
+            e2e_test_command  TEXT NOT NULL DEFAULT '',
+            evidence          TEXT NOT NULL DEFAULT '',
+            created_at        TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_factory_runs_task ON factory_runs(task_id, status);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_factory_runs_one_active ON factory_runs(task_id) WHERE status = 'active';
+        CREATE INDEX IF NOT EXISTS idx_factory_runs_project ON factory_runs(project_id, status);
+        CREATE INDEX IF NOT EXISTS idx_factory_runs_lease ON factory_runs(status, lease_expires_at);
+        CREATE INDEX IF NOT EXISTS idx_factory_events_task ON factory_events(task_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_factory_verifications_task ON factory_verifications(task_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_workspace_members_user ON workspace_members(user_id);",
     )
     .map_err(|error| AppError::Internal(format!("migrate: {error}")))?;

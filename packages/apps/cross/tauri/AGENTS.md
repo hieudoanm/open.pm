@@ -1,3 +1,40 @@
+# AGENTS.md — @open-pm/app
+
+Next.js workspace UI for OpenPM — a static export served by `pm-server`
+alongside the API, wrapped in a Tauri v2 shell for desktop. See the root
+[`AGENTS.md`](../../../../AGENTS.md).
+
+## Layout
+
+- `src/app/app-shell.tsx` — single-page workspace shell: sidebar navigation
+  across dashboard, projects, board, table, roadmap, calendar, workload,
+  search, files, activity, users and settings
+- `src/lib/api.ts` — all API access; bearer session cookie +
+  `x-workspace-id` header from localStorage
+- `src/lib/useWorkspace.ts` — workspace state
+- `e2e/screenshots.mjs` — self-contained capture harness: spawns the seeded
+  `pm` server, logs in and saves authenticated workspace views
+- `screenshots/` — generated capture output; do not hand-edit
+
+## Commands
+
+```bash
+pnpm dev            # Next dev server on :3100
+pnpm build          # static export -> out/
+pnpm lint && pnpm typecheck && pnpm test
+pnpm e2e:screenshots  # capture production screenshots into screenshots/
+                      # (requires `cargo build -p pm` and a fresh `pnpm build`)
+```
+
+## Conventions
+
+- The app is a client of the Rust backend: it renders empty or error states
+  without a reachable API. `NEXT_PUBLIC_PM_API_URL` overrides the API origin
+  for desktop/non-same-origin deployments.
+- Keep API access in `src/lib/api.ts` and workspace state in
+  `src/lib/useWorkspace.ts`.
+- Monochrome-first DaisyUI system; color is for status and project identity.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

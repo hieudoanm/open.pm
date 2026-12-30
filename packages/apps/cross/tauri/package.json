@@ -1,5 +1,5 @@
 {
-  "name": "@open-pm/app",
+  "name": "@open-pm/tauri",
   "version": "0.0.1",
   "private": true,
   "scripts": {
@@ -13,7 +13,10 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
   },
   "dependencies": {
     "daisyui": "5.8.3",
@@ -39,7 +42,8 @@
     "rimraf": "6.1.7",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "@tauri-apps/cli": "2.13.1"
   },
   "author": {
     "name": "hieudoanm",

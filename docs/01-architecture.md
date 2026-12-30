@@ -22,9 +22,9 @@ Development:
 Next.js dev UI (:3100) ── browser fetch ──> axum API (:8080)
 ```
 
-`packages/apps/web` builds to static files in `packages/apps/web/out`. The Rust server
+`packages/apps/cross/tauri` builds to static files in `packages/apps/cross/tauri/out`. The Rust server
 serves those files for non-API routes from `PM_WEB_DIST` (default
-`packages/apps/web/out`) and serves the JSON API beneath `/api`. The static export
+`packages/apps/cross/tauri/out`) and serves the JSON API beneath `/api`. The static export
 can also be hosted separately when an organization prefers a split web tier.
 
 ## Crate responsibilities
@@ -157,7 +157,7 @@ attempts, WIP limits, evidence and independent release approval.
 
 ## Frontend architecture
 
-`packages/apps/web` is a client-heavy Next.js application because project management
+`packages/apps/cross/tauri` is a client-heavy Next.js application because project management
 is inherently interactive. `packages/landing` is a separate static marketing and
 documentation export; it is not required by the self-hosted runtime.
 

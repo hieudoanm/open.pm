@@ -6,6 +6,9 @@ members = [
     "crates/pm-server",
     "crates/pm",
 ]
+exclude = [
+    "packages/apps/cross/tauri/src-tauri",
+]
 
 [workspace.package]
 version = "0.0.1"

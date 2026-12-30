@@ -12,11 +12,11 @@ FROM node:26-bookworm-slim AS frontend
 RUN npm install --global pnpm@12.30.1
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
-COPY packages/apps/web/package.json packages/apps/web/package.json
+COPY packages/apps/cross/tauri/package.json packages/apps/cross/tauri/package.json
 COPY packages/landing/package.json packages/landing/package.json
-RUN pnpm install --frozen-lockfile --filter @open-pm/app...
-COPY packages/apps/web ./packages/apps/web
-RUN pnpm --filter @open-pm/app build
+RUN pnpm install --frozen-lockfile --filter @open-pm/tauri...
+COPY packages/apps/cross/tauri ./packages/apps/cross/tauri
+RUN pnpm --filter @open-pm/tauri build
 
 # ---- Self-contained runtime ----
 FROM debian:bookworm-slim
@@ -30,7 +30,7 @@ RUN apt-get update \
     && chown openpm:openpm /data
 
 COPY --from=backend /src/target/release/pm /usr/local/bin/pm
-COPY --from=frontend /src/packages/apps/web/out /opt/openpm/web
+COPY --from=frontend /src/packages/apps/cross/tauri/out /opt/openpm/web
 
 ENV HOST=0.0.0.0 \
     PORT=8080 \

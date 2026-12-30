@@ -360,7 +360,7 @@ fn api_not_found() -> Response {
 pub fn web_dist_dir() -> PathBuf {
     std::env::var("PM_WEB_DIST")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("packages/apps/web/out"))
+        .unwrap_or_else(|_| PathBuf::from("packages/apps/cross/tauri/out"))
 }
 
 fn safe_static_path(root: &Path, request_path: &str) -> Option<PathBuf> {

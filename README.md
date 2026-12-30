@@ -302,21 +302,6 @@ make assets
 
 See `assets/README.md` for colors, dimensions, tooling and pipeline rules.
 
-## Repository layout
-
-```text
-crates/
-  pm-core/      domain models, API request types and AppError
-  pm-store/     SQLite schema, migrations, repositories, dashboard, export and seed
-  pm-server/    axum routes, handlers, CORS and server bootstrap
-  pm/           thin pm executable
-packages/
-  app/          Next.js, Tailwind CSS and DaisyUI workspace UI
-  landing/      static marketing and documentation site
-assets/         branding masters, generated icons/social images and screenshots
-docs/           architecture, API and deployment documentation
-```
-
 ## Configuration
 
 Backend environment:

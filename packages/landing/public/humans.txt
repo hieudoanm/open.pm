@@ -1,0 +1,9 @@
+/* TEAM */
+Project: OpenPM — Self-hosted project management
+Site: https://hieudoanm.github.io/open.pm/
+Source: https://github.com/hieudoanm/open.pm
+
+/* SITE */
+Last update: 2026/02/24
+Language: English
+Doctype: HTML5

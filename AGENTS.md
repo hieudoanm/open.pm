@@ -26,8 +26,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p pm -- serve
 
 pnpm install
-pnpm --filter @open-pm/tauri dev
-pnpm --filter @open-pm/landing dev
+pnpm --filter @open.pm/tauri dev
+pnpm --filter @open.pm/landing dev
 pnpm lint
 pnpm typecheck
 pnpm test

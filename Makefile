@@ -7,7 +7,7 @@ dev-api:
 	cargo run -p pm -- serve
 
 dev-ui:
-	pnpm --filter @open-pm/tauri dev
+	pnpm --filter @open.pm/tauri dev
 
 dev:
 	$(MAKE) -j2 dev-api dev-ui
@@ -25,8 +25,8 @@ coverage:
 	cargo llvm-cov -p pm-store --all-targets --summary-only --fail-under-lines 80
 	cargo llvm-cov -p pm-server --all-targets --summary-only --fail-under-lines 80
 	cargo llvm-cov -p pm --all-targets --summary-only --fail-under-lines 80
-	pnpm --filter @open-pm/tauri test:coverage
-	pnpm --filter @open-pm/landing test:coverage
+	pnpm --filter @open.pm/tauri test:coverage
+	pnpm --filter @open.pm/landing test:coverage
 
 build:
 	cargo build --workspace

@@ -1,4 +1,4 @@
-# @open-pm/tauri
+# @open.pm/tauri
 
 The OpenPM workspace UI — Next.js 16 (App Router) + Tailwind CSS v4 + DaisyUI,
 statically exported and served by `pm-server` in production, plus a Tauri

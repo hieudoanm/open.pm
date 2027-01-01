@@ -188,10 +188,10 @@ pnpm install
 cargo run -p pm -- serve
 
 # terminal 2: UI on http://localhost:3100
-pnpm --filter @open-pm/tauri dev
+pnpm --filter @open.pm/tauri dev
 
 # optional terminal 3: landing/docs site on http://localhost:3200
-pnpm --filter @open-pm/landing dev
+pnpm --filter @open.pm/landing dev
 ```
 
 Open <http://localhost:3100> for the application or <http://localhost:3200> for

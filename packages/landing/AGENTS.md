@@ -22,11 +22,11 @@ into this package.
 ## Commands
 
 ```bash
-pnpm --filter @open-pm/landing dev        # http://localhost:3200
-pnpm --filter @open-pm/landing lint
-pnpm --filter @open-pm/landing typecheck
-pnpm --filter @open-pm/landing test
-pnpm --filter @open-pm/landing build      # static export in out/
+pnpm --filter @open.pm/landing dev        # http://localhost:3200
+pnpm --filter @open.pm/landing lint
+pnpm --filter @open.pm/landing typecheck
+pnpm --filter @open.pm/landing test
+pnpm --filter @open.pm/landing build      # static export in out/
 ```
 
 ## Conventions
@@ -48,7 +48,7 @@ pnpm --filter @open-pm/landing build      # static export in out/
 
 ## Validation
 
-Run `pnpm --filter @open-pm/landing lint`, `typecheck`, `test` and `build` after
+Run `pnpm --filter @open.pm/landing lint`, `typecheck`, `test` and `build` after
 changes. Visual checks should include desktop and mobile widths because the hero
 product preview uses responsive grid behavior.
 

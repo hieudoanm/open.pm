@@ -51,7 +51,7 @@ jobs:
         with:
           install: 'node rust'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @open-pm/tauri run lint
-      - run: pnpm --filter @open-pm/tauri run typecheck
-      - run: pnpm --filter @open-pm/tauri run test
-      - run: pnpm --filter @open-pm/tauri run build
+      - run: pnpm --filter @open.pm/tauri run lint
+      - run: pnpm --filter @open.pm/tauri run typecheck
+      - run: pnpm --filter @open.pm/tauri run test
+      - run: pnpm --filter @open.pm/tauri run build

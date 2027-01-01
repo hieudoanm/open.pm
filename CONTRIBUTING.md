@@ -18,7 +18,7 @@ cargo run -p pm -- serve          # API + static UI on :8080
 # Web UI
 pnpm install
 pnpm --filter @open-pm/app dev    # workspace UI on :3100
-pnpm --filter @open-pm/landing dev  # landing/docs site on :3200
+pnpm --filter @open.pm/landing dev  # landing/docs site on :3200
 ```
 
 ## Ground rules

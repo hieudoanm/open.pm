@@ -40,10 +40,10 @@ jobs:
         with:
           install: node
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @open-pm/landing run lint
-      - run: pnpm --filter @open-pm/landing run typecheck
-      - run: pnpm --filter @open-pm/landing run test:coverage
-      - run: pnpm --filter @open-pm/landing run build
+      - run: pnpm --filter @open.pm/landing run lint
+      - run: pnpm --filter @open.pm/landing run typecheck
+      - run: pnpm --filter @open.pm/landing run test:coverage
+      - run: pnpm --filter @open.pm/landing run build
       - name: Upload landing artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: actions/upload-pages-artifact@v5.0.1

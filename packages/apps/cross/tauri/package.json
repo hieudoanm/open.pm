@@ -1,5 +1,5 @@
 {
-  "name": "@open-pm/tauri",
+  "name": "@open.pm/tauri",
   "version": "0.0.1",
   "private": true,
   "scripts": {

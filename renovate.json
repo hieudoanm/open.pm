@@ -5,5 +5,7 @@
     "group:allNonMajor",
     "schedule:weekly",
     ":automergePatch"
-  ]
+  ],
+  "rangeStrategy": "pin",
+  "minimumReleaseAge": "7 days"
 }

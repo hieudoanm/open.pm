@@ -14,9 +14,9 @@ WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY packages/apps/cross/tauri/package.json packages/apps/cross/tauri/package.json
 COPY packages/landing/package.json packages/landing/package.json
-RUN pnpm install --frozen-lockfile --filter @open-pm/tauri...
+RUN pnpm install --frozen-lockfile --filter @open.pm/tauri...
 COPY packages/apps/cross/tauri ./packages/apps/cross/tauri
-RUN pnpm --filter @open-pm/tauri build
+RUN pnpm --filter @open.pm/tauri build
 
 # ---- Self-contained runtime ----
 FROM debian:bookworm-slim
